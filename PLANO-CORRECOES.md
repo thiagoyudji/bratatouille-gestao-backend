@@ -34,14 +34,15 @@ Severidades: P0 = bloqueia operação ou é risco de segurança/dados; P1 = fun�
 ### P0-1. Estoque vendável não funciona — nenhuma venda sai
 - **Evidência:** fase 2, teste 3 (REPROVADO): produto ativo, com preço no banco (Tapenade Preta PF R$ 35 / PJ R$ 22,10) e estoque (5→7 un) continua com **"Vendáveis = 0"** em `/vendas` ("Nenhum produto vendável encontrado"). Consequência direta: fase 2, teste 6 (BLOQUEADO) — o seletor de produtos de "Nova venda" só lista vendáveis, então **nenhum pedido de venda pôde ser criado**. A fase 1 já mostrava o mesmo sintoma (68 potes em estoque, "Vendáveis 0").
 - **Área:** Gestão — backend (`sellableStock`) + frontend (tela de Vendas).
-- **O que o código mostra:** no backend, vendável é um registro separado (`SellableStock`) que precisa ser criado via upsert (`PUT /api/admin/sellable-stocks/{itemId}`); sem registro, o produto não aparece como vendável. A auditoria de features (2026-12-04) viu um editor de vendável no código de `Vendas.tsx`, mas o teste ao vivo da fase 2 **não encontrou nenhum controle "vendável" utilizável na interface** — divergência entre o que está no repositório e o que está no ar (ou o editor só aparece em condição não atingida). **Causa exata: verificar.**
-- **Direção da correção:** garantir um caminho claro e funcional para marcar produto como vendável (controle visível na tela), com o produto ativo + precificado + vendável aparecendo no seletor de vendas; investigar a divergência repo × deploy do frontend antes de codar.
+- **Atualização — regra ditada pelo Thiago em 2026-12-08 17:39 (isto é a especificação, não um bug de toggle):** por desenho **não existe** controle "vendável" liga/desliga. A venda **sempre** acontece contra o estoque fake — o cliente sempre pode comprar. O que a fase 2 encontrou, lido contra essa regra, é: o fluxo de vendas está **restringindo a lista de produtos** (exigindo registro/condição de vendável e/ou estoque) quando deveria listar os produtos a partir do estoque fake, sem travar no estoque real. A regra completa está na seção 4, **R2**.
+- **O que o código mostra:** no backend, vendável é um registro separado (`SellableStock`) que precisa ser criado via upsert (`PUT /api/admin/sellable-stocks/{itemId}`); sem registro, o produto não aparece como vendável — ou seja, hoje **existe uma trava** onde a regra diz que não deveria existir nenhuma. A auditoria de features (2026-12-04) viu um editor de vendável no código de `Vendas.tsx`, mas o teste ao vivo da fase 2 **não encontrou nenhum controle "vendável" utilizável na interface** — divergência entre o que está no repositório e o que está no ar. **Causa exata: verificar.**
+- **Direção da correção (conforme R2):** o fluxo de vendas lista os produtos do estoque fake por padrão, sem gate de registro de vendável e sem gate de estoque real; a baixa do estoque real e a demanda de produção acontecem depois, na aprovação do pedido (ver R2). Investigar a divergência repo × deploy do frontend antes de codar.
 
 ### P0-2. Produção grava as baixas mas não grava a produção (inconsistência de dados)
 - **Evidência:** fase 2, teste 4 (REPROVADO): a 2ª tentativa de produção exibiu **"Serviço indisponível no momento" MAS executou as baixas no servidor** — Tapenade Preta 5→7 un, lote "Produção 1" criado (validade 08/06/2027), insumos e embalagens baixados, prontos 68→70. Porém `/producao` segue com **0 produções / R$ 0,00** ("Nenhuma produção registrada") e o custo de R$ 28,50 **não aparece no Financeiro**. Escrita parcial sem registro.
 - **Área:** Gestão — produção/estoque/financeiro (backend + frontend).
 - **O que o código mostra:** `ProductionService.create` é `@Transactional` e salva o registro `Production` **antes** das baixas de estoque, tudo na mesma transação — ou seja, por esse caminho, baixa sem registro não deveria acontecer. O sintoma indica que o caminho realmente executado foi outro (chamadas separadas do front, outro endpoint, ou timeout de proxy com commit parcial). **Causa exata: verificar** com o log do servidor e a requisição real do front antes de codar.
-- **Direção da correção:** produção tem que ser atômica de ponta a ponta — ou grava produção + baixas + lote + custo no Financeiro, ou não grava nada; a UI nunca pode mostrar erro depois de o servidor ter executado.
+- **Direção da correção:** produção tem que ser atômica de ponta a ponta — ou grava produção + baixas + lote + custo no Financeiro, ou não grava nada; a UI nunca pode mostrar erro depois de o servidor ter executado. Isto é ainda mais crítico por causa da regra R2 (seção 4): é a produção que atende a demanda gerada pelos pedidos aprovados sem estoque real — se ela grava pela metade, o pedido fica sem custo, sem lote e sem fechamento no balancete.
 
 ### P0-3. Endpoint temporário de bootstrap vivo em produção
 - **Evidência:** auditoria de features (2026-12-04) + leitura do código em 2026-12-08: o pacote `tempbootstrap` continua no código, com `POST /api/_temp/bootstrap/admin` público (`permitAll`), guardado apenas por `count() == 0` no `AuthService`. O próprio controlador traz o comentário *"Delete this package after initial user seeding"* e expõe também `POST /api/_temp/bootstrap/dashboard/users`. Se o banco for resetado/recriado vazio, **qualquer um cria o primeiro ADMIN**.
@@ -82,7 +83,7 @@ Severidades: P0 = bloqueia operação ou é risco de segurança/dados; P1 = fun�
 ### P1-4. Estoque vendável é binário — não existe quantidade fake finita nem fluxo "a produzir"
 - **Evidência:** auditoria de features (2026-12-04), confirmada na leitura do código em 2026-12-08: a entidade `SellableStock` tem apenas `infinite`, `active`, `pricePf`, `pricePj` — **nenhum campo de quantidade**. `decreaseAfterSale` só valida `active` + `infinite` e **não decrementa nada**: `infinite=true` vende sem limite; `infinite=false` rejeita a venda. Não há reserva, baixa física na venda, nem estado "a produzir".
 - **Área:** Gestão — backend (`sellableStock`, `sales`, `stock`).
-- **Direção:** implementar o modelo da regra de negócio (seção 4, R2): vitrine vende do estoque fake; o que faltar do real vira "a produzir"; a produção baixa do estoque real. O desenho aprovado nos docs de discovery (`WORKFLOW_PROXIMA_IMPLEMENTACAO.md`, fases 1–6) já existe — está desmarcado/não implementado.
+- **Direção:** implementar o modelo da regra de negócio (seção 4, **R2**, na redação ditada pelo Thiago em 2026-12-08 17:39): venda sempre contra o fake, aprovação com baixa do real (PJ, quando há) ou demanda de produção com prazo e alertas. O desenho aprovado nos docs de discovery (`WORKFLOW_PROXIMA_IMPLEMENTACAO.md`, fases 1–6) já existe — está desmarcado/não implementado.
 
 ### P1-5. Pedido mínimo de 6 unidades não é validado em lugar nenhum
 - **Evidência:** auditorias de 2026-12-04 (backend e site) + leitura do código em 2026-12-08: `SalesOrderService.validate` só exige `saleDate` e itens não vazios — nenhuma validação de quantidade. Na loja, nenhuma validação no carrinho/checkout (review da loja, regra 2: **ausente**).
@@ -138,10 +139,11 @@ Severidades: P0 = bloqueia operação ou é risco de segurança/dados; P1 = fun�
 - **Área:** Gestão — frontend (Produção).
 - **Direção:** entrada direta e óbvia para registrar produção.
 
-### P2-3. Dois design systems (site × Gestão) e telas fora do padrão
-- **Evidência:** auditoria de site/UI/UX (2026-12-04): o Gestão tem tokens e componentes (shadcn) mas a aderência não é fiscalizada (ex.: `SimulacaoProducao.tsx` com cores hardcoded); o site usa outro sistema de tokens + valores arbitrários (`rounded-[32px]`, `bg-[#FAF9F6]`) + CSS Modules. Piores telas: Vendas, Compras, Simulação, Usuários (só cria, sem listagem), Itens (só lista, sem criar). Dashboard é um painel financeiro sóbrio — **zero gamificação**, que é um desejo do Thiago.
+### P2-3. Dois design systems (site × Gestão) e telas fora do padrão — requisito duro: qualquer pessoa tem que conseguir operar
+- **Requisito duro (Thiago, 2026-12-08 17:39):** a UI do dashboard e da loja tem que ser **limpa e tão simples que uma pessoa sem familiaridade com tecnologia consiga operar**. O sócio **Victor** — usuário primário do sistema — é, nas palavras do Thiago, "bem limitado" com tecnologia. **Critério de aceitação de qualquer tela corrigida ou nova: o Victor consegue completar o fluxo sozinho, sem ajuda** (registrar uma compra, aprovar um pedido, registrar uma produção, achar um saldo). Se ele não consegue, a tela não está pronta — independente de estar "bonita".
+- **Evidência:** auditoria de site/UI/UX (2026-12-04): o Gestão tem tokens e componentes (shadcn) mas a aderência não é fiscalizada (ex.: `SimulacaoProducao.tsx` com cores hardcoded); o site usa outro sistema de tokens + valores arbitrários (`rounded-[32px]`, `bg-[#FAF9F6]`) + CSS Modules. Piores telas: Vendas, Compras, Simulação, Usuários (só cria, sem listagem), Itens (só lista, sem criar). Dashboard é um painel financeiro sóbrio — **zero gamificação**, que é um desejo do Thiago. Os bugs de UX da fase 2 (P2-1, P2-2, máscara em centavos, unidade vazia, produção escondida atrás da simulação) são exatamente o tipo de fricção que trava um usuário não técnico.
 - **Área:** Gestão — frontend + loja.
-- **Direção:** unificar tokens/tipografia, banir valores arbitrários com lint, padronizar cabeçalho/tabela/empty-state; gamificação do Dashboard como item próprio, depois do operacional.
+- **Direção:** unificar tokens/tipografia, banir valores arbitrários com lint, padronizar cabeçalho/tabela/empty-state; fluxos principais com poucos passos, rótulos em linguagem do dia a dia (nada de termo técnico), confirmações claras antes de gravar e mensagens de erro que digam o que fazer; gamificação do Dashboard como item próprio, depois do operacional. **Validação prática:** teste de uso com o Victor (ou perfil equivalente) nos fluxos principais antes de considerar a etapa concluída — entra também no checklist de reteste (seção 6).
 
 ### P2-4. Testes automatizados não cobrem dinheiro
 - **Evidência:** auditoria de site/UI/UX (§5): os 17 arquivos de teste do frontend são só de renderização com hooks mockados — nenhum cobre cálculo financeiro, fechamento, estoque vendável ou a matemática da simulação. Cobertura de testes do backend: **verificar** na etapa de código.
@@ -199,13 +201,24 @@ Método: para cada regra declarada pelo Thiago, o que o código do backend faz h
   - O rateio do overhead é pelo **mês da produção**, dividido pelos potes produzidos no mês, ou por lote?
   - Entrada a custo zero (brinde/amostra/estoque inicial) entra na média ou fica fora?
 
-### R2. Estoque fake substitui o real na vitrine; faltando, vira "a produzir"
-- **Regra declarada:** a loja vende a partir do estoque fake (vendável); se não há estoque real, o pedido marca **"a produzir"**; a produção, quando acontece, baixa do estoque real.
-- **No código:** `SellableStock` = `active` + `infinite` (binário, sem quantidade — ver P1-4); `decreaseAfterSale` só valida, não decrementa nada; o catálogo público (`findAllCatalog`) expõe o vendável sem expor o físico. **Não existe** estado "a produzir", vínculo pedido → produção, nem baixa física disparada pela venda. O desenho aprovado está nos docs (`WORKFLOW_PROXIMA_IMPLEMENTACAO.md`, fases 1–6: baixa física manual e idempotente por ADMIN, faltas registradas) — **não implementado**.
-- **Divergência:** o modelo binário atual não representa nem quantidade fake finita nem o fluxo "a produzir".
+### R2. Venda é sempre contra o estoque fake — sem toggle de "vendável"; aprovação baixa o real ou gera produção
+- **Regra declarada (Thiago, 2026-12-08 17:39 — esta é a especificação do fluxo de vendas):**
+  1. **Não existe controle "vendável" liga/desliga.** A venda **sempre** acontece contra o estoque **fake** (vendável): o cliente sempre pode comprar, sem gate de estoque real e sem gate de registro de vendável.
+  2. No dashboard, o Thiago **aprova o pedido com um botão**. Na aprovação: se há estoque real → **baixa o estoque real** (a baixa do real é dos pedidos **PJ**, quando há estoque); se **não** há estoque real → o pedido continua válido e o sistema **exige uma nova produção** ("não temos tapenade preta — produzir até o dia X"), com a data derivada dos prazos abaixo.
+  3. A demanda de produção cai na **simulação de produção, que calcula tudo automaticamente** — quantidades, insumos necessários e **alertas funcionando** de estoque baixo / insumo faltante ("precisa comprar isso, precisa comprar aquilo").
+  4. **Prazos:** entrega em ~**14 dias** no site; ~**7 dias** para produzir. **Frete pago pelo cliente.**
+  5. Depois da produção + entrega, o sistema **fecha o ciclo no balancete**: lucro por pedido e por período.
+  - Consequência para o achado da fase 2: o bug dos "Vendáveis 0" (P0-1) é o fluxo de vendas **não listar os produtos a partir do estoque fake** — é assim que ele deve ser registrado e corrigido.
+- **No código:** `SellableStock` = `active` + `infinite` (binário, sem quantidade — ver P1-4) e funciona como **trava**: `decreaseAfterSale` só valida `active` + `infinite` e **não decrementa nada**; sem registro de vendável, o produto nem aparece para vender. **Não existe**: botão/fluxo de aprovação de pedido com baixa do real, baixa de estoque real na venda PJ, estado/demanda "a produzir" com prazo, vínculo pedido → simulação/produção, alertas de insumo faltante ligados a pedido, nem fechamento de lucro por pedido a partir desse fluxo. O desenho aprovado nos docs (`WORKFLOW_PROXIMA_IMPLEMENTACAO.md`, fases 1–6: baixa física manual e idempotente por ADMIN, faltas registradas) cobre parte disso — **não implementado**.
+- **Divergências:**
+  1. O modelo atual **trava a venda** onde a regra manda **nunca travar**: a lista de produtos da venda tem que vir do estoque fake, por padrão, para todos os produtos ativos/precificados.
+  2. A baixa do estoque real (pedidos PJ, quando há estoque) **não existe** em nenhum ponto do fluxo de venda/aprovação.
+  3. A **demanda de produção com prazo** ("produzir até o dia X") e os **alertas de compra de insumos** ligados a ela não existem.
+  4. O fechamento do ciclo no **balancete por pedido** depende da produção gravar custo de forma atômica — que é exatamente o bug P0-2.
 - **Perguntas ao Thiago:**
-  - A quantidade fake deve ser **finita** (mostrar até N potes) ou **infinita** com a flag "a produzir" quando passar do real?
-  - A baixa do estoque real acontece na **venda**, na **produção** ou na **entrega**?
+  - Os prazos (~14 dias de entrega no site, ~7 dias para produzir) são **fixos** ou variam por pedido/produto? O "dia X" da produção é calculado como data do pedido + 7 dias?
+  - A baixa do real na aprovação é **só PJ**, como ditado — pedido PF aprovado baixa de onde (do fake apenas, até a entrega)?
+  - O frete pago pelo cliente entra no pedido como valor calculado no checkout ou como valor informado manualmente por enquanto?
 
 ### R3. Sócios — três hipóteses de acerto
 - **Regra declarada:** contribuições são opcionais (sem mensalidade fixa) e o sistema deve suportar três hipóteses: **(1)** os sócios igualam os valores entre si; **(2)** a empresa reembolsa quem pagou; **(3)** só registra, sem reembolso.
@@ -243,5 +256,76 @@ Método: para cada regra declarada pelo Thiago, o que o código do backend faz h
 ### Passo nomeado — cruzar com o ChatGPT (antes de qualquer código)
 As regras de negócio da Bratatouille também estão documentadas nas conversas do Thiago no ChatGPT (projeto **Bratatouille**, incluindo "Criar Playbook Comercial B2B" e "Mensagens Whats") e nos docs de discovery do próprio repositório (`docs/product-discovery/2026-10-21/`). Passo obrigatório deste plano, **antes** da etapa de código:
 
-- [ ] Rel
-...[truncated 6854 chars]
+- [ ] Reler as conversas do projeto **Bratatouille** no ChatGPT e os docs de discovery do repositório
+- [ ] Conferir **R1** (custo por pote: média ponderada, overhead, lote) contra o que está documentado lá
+- [ ] Conferir **R2** (venda sempre no fake, aprovação com baixa do real ou produção, prazos, frete) contra o que está documentado lá
+- [ ] Conferir **R3** (hipóteses de acerto de sócios e aportes) contra o que está documentado lá
+- [ ] Conferir **R4/R5/R6** (preços PF/PJ, pedido mínimo, PJ a prazo × PF pago) contra o que está documentado lá
+- [ ] Toda divergência nova vira **pergunta ao Thiago** nesta seção — nenhuma regra é alterada por conta própria
+
+---
+
+## 5. Passo — limpeza do banco de dados (etapa 3 da sequência)
+
+**Premissa (Thiago, 2026-12-08 17:13):** tudo que está hoje no Gestão é dado fake/de teste dos cadastros que os próprios sócios fizeram — os 68 potes, saldos, movimentos, estruturas de meses/balancetes e cadastros. A limpeza apaga a massa de teste e **mantém os 9 produtos e as 9 receitas**.
+
+**Antes de apagar qualquer coisa:**
+- [ ] Fazer **backup/dump completo** do banco (hoje o Supabase **não tem nenhum backup configurado** — P2-5). Sem dump confirmado, não apaga.
+- [ ] Confirmar com o Thiago o inventário do que será apagado (lista abaixo) antes de executar.
+
+**Apagar (massa fake/de teste):**
+- [ ] Estruturas de meses e fechamentos financeiros (financial closings/períodos) criados nos testes
+- [ ] Saldos e movimentos de estoque (incl. os 68 potes e as baixas da produção da fase 2)
+- [ ] Compras, custos operacionais e lançamentos financeiros de teste
+- [ ] Produções e lotes de teste (incl. o lote "Produção 1" da fase 2)
+- [ ] Vendas/pedidos de teste, se houver
+- [ ] Sócios de teste (incl. "TESTE Sócio Fase 2") e associações de teste
+- [ ] Itens de teste (incl. "TESTE Insumo Fase 2", id 65) e fornecedor de teste ("TESTE Fornecedor Fase 2")
+- [ ] Registros de estoque vendável criados para teste
+- [ ] Entradas a custo zero e perdas operacionais de teste
+
+**Manter (não apagar em hipótese nenhuma):**
+- [ ] Os **9 produtos** (itens de produto final)
+- [ ] As **9 receitas**
+- [ ] Os usuários de acesso dos sócios (thiago / leo / victor)
+
+**Depois da limpeza:** rodar a fase 1 (leitura) para confirmar: 9 produtos e 9 receitas presentes; estoque zerado; nenhuma venda/compra/custo/produção/sócio de teste restante. **Atenção ao P0-3:** a limpeza não pode deixar o banco em estado vazio que reative o risco do endpoint de bootstrap antes de ele ser removido do código.
+
+---
+
+## 6. Checklist de reteste (depois das correções, antes dos dados reais)
+
+Critério de saída: **todos** os itens verdes. Só depois disso começa o cadastro dos dados reais, com valores (etapa 5 da sequência do Thiago).
+
+### Repetir a fase 1 (leitura)
+- [ ] Backend no ar e login do dashboard funcionando (usuário thiago, ADMIN)
+- [ ] As 12 telas do menu carregam sem erro
+- [ ] As 9 receitas existem e estão ativas; os 9 produtos existem
+- [ ] **Preços PF/PJ aparecem** na lista e no detalhe dos itens (corrige P1-1)
+- [ ] Estoque, lotes e movimentos refletem só o que foi lançado de verdade
+
+### Repetir a fase 2 (escrita, com dados marcados TESTE)
+- [ ] Criar sócio de teste → ele **aparece nas visões de saldo do Financeiro** depois de pagar um custo (corrige P1-3)
+- [ ] Criar item por compra → preço PF/PJ salvo, **exibido** na lista e no detalhe, sem artefato de float (corrige P1-1 e P1-2)
+- [ ] Produto ativo e precificado **aparece para vender** a partir do estoque fake (corrige P0-1, conforme R2)
+- [ ] Registrar produção → produção **aparece em /producao**, lote criado, baixas conferem **e o custo aparece no Financeiro** — tudo ou nada (corrige P0-2)
+- [ ] Registrar compra e custo operacional → Financeiro do mês fecha (compras + custos = total; fluxo de caixa com as saídas)
+- [ ] Criar **pedido de venda completo** a partir do seletor de produtos (desbloqueia o teste 6 da fase 2)
+
+### Testes novos, derivados das correções
+- [ ] Pedido mínimo de 6 unidades validado onde o Thiago definir (R5)
+- [ ] Preço decidido no servidor no pedido vindo da loja (P0-5)
+- [ ] Fluxo R2 completo: venda lista produtos do estoque fake **sem gate** de vendável/estoque real (P0-1); aprovar pedido com estoque real baixa o real (PJ); aprovar sem estoque real gera **demanda de produção com prazo** ("produzir até o dia X") na simulação, com alertas de insumo faltante/estoque baixo (R2)
+- [ ] Produção que atende a demanda: grava produção + lote + baixas **e** lança o custo no Financeiro, fechando o lucro do pedido no balancete (P0-2 + R2)
+- [ ] **Usabilidade (critério Victor — P2-3):** uma pessoa não técnica completa sozinha os fluxos principais (registrar compra, aprovar pedido, registrar produção, consultar saldo) nas telas corrigidas
+
+---
+
+## 7. Ordem sugerida para a etapa de código (a construir junto com o Thiago)
+
+1. **Segurança primeiro:** remover o `tempbootstrap` (P0-3) — antes ou junto com a limpeza do banco.
+2. **Núcleo de vendas:** fluxo R2 (venda no fake sem gate, aprovação com baixa do real ou demanda de produção) + produção atômica com custo no Financeiro (P0-1, P0-2, P1-4).
+3. **Visibilidade básica:** preços exibidos (P1-1, P1-2) e saldos de sócios (P1-3).
+4. **Regras pendentes de resposta:** custo por pote (R1), acerto de sócios (R3), pedido mínimo (R5) — só depois das respostas do Thiago e do passo do ChatGPT (seção 4).
+5. **Loja:** auth real → preço no servidor → catálogo vendável → pedido canônico → checkout (P0-4, P0-5, P1-6, P1-12).
+6. **Reteste completo** (seção 6) → **dados reais**.
