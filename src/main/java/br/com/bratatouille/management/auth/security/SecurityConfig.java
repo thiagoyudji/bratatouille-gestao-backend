@@ -15,6 +15,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 import static org.springframework.http.HttpMethod.GET;
+import static org.springframework.http.HttpMethod.PATCH;
 import static org.springframework.http.HttpMethod.POST;
 import static org.springframework.http.HttpMethod.PUT;
 import static org.springframework.http.HttpMethod.OPTIONS;
@@ -63,6 +64,7 @@ public class SecurityConfig {
                         .requestMatchers(OPTIONS, "/**").permitAll()
                         .requestMatchers(GET, "/api/sellable-stocks/**").permitAll()
                         .requestMatchers(POST, "/api/sales-orders").hasAnyRole("ADMIN", "EMPLOYEE")
+                        .requestMatchers(PATCH, "/api/sales-orders/*/approve").hasAnyRole("ADMIN", "EMPLOYEE")
                         .requestMatchers(GET, "/api/sales-orders/**").hasAnyRole("ADMIN", "EMPLOYEE")
                         .requestMatchers(GET, "/api/admin/sellable-stocks/**").hasRole("ADMIN")
                         .requestMatchers(PUT, "/api/admin/sellable-stocks/**").hasRole("ADMIN")

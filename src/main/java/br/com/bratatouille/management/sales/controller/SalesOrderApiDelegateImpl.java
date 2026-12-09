@@ -1,6 +1,7 @@
 package br.com.bratatouille.management.sales.controller;
 
 import br.com.bratatouille.management.generated.api.SalesOrdersApiDelegate;
+import br.com.bratatouille.management.generated.model.SalesOrderApprovalResponse;
 import br.com.bratatouille.management.generated.model.SalesOrderCreateRequest;
 import br.com.bratatouille.management.generated.model.SalesOrderResponse;
 import br.com.bratatouille.management.sales.service.SalesOrderService;
@@ -26,6 +27,11 @@ public class SalesOrderApiDelegateImpl implements SalesOrdersApiDelegate {
     @Override
     public ResponseEntity<List<SalesOrderResponse>> findAllSalesOrders() {
         return ResponseEntity.ok(salesOrderService.findAll());
+    }
+
+    @Override
+    public ResponseEntity<SalesOrderApprovalResponse> approveSalesOrder(Long id) {
+        return ResponseEntity.ok(salesOrderService.approve(id));
     }
 
     @Override

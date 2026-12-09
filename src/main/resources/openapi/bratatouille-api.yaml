@@ -90,6 +90,8 @@ paths:
     $ref: './paths/sales-orders.yaml#/salesOrders'
   /api/sales-orders/{id}:
     $ref: './paths/sales-orders.yaml#/salesOrderById'
+  /api/sales-orders/{id}/approve:
+    $ref: './paths/sales-orders.yaml#/salesOrderApprove'
 
   /api/payments/webhooks/infinitepay:
     $ref: './paths/payments.yaml#/infinitePayWebhook'
@@ -231,6 +233,10 @@ components:
       $ref: './schemas/sales-order.yaml#/SalesOrderResponse'
     SalesOrderItemResponse:
       $ref: './schemas/sales-order.yaml#/SalesOrderItemResponse'
+    SalesOrderApprovalResponse:
+      $ref: './schemas/sales-order.yaml#/SalesOrderApprovalResponse'
+    SalesOrderProductionNeedResponse:
+      $ref: './schemas/sales-order.yaml#/SalesOrderProductionNeedResponse'
     SalesOrderCustomerType:
       $ref: './schemas/sales-order.yaml#/SalesOrderCustomerType'
     SalesOrderCustomerAddress:

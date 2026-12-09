@@ -53,6 +53,12 @@ public class SalesOrder {
     @Column(nullable = false, length = 20)
     private SalesPaymentStatus paymentStatus;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private SalesFulfillmentStatus fulfillmentStatus;
+
+    private LocalDateTime approvedAt;
+
     private String paymentProvider;
 
     private String paymentProviderTransactionId;
@@ -124,6 +130,7 @@ public class SalesOrder {
         this.deliveryComplement = deliveryComplement;
         this.note = note;
         this.paymentStatus = SalesPaymentStatus.PENDING;
+        this.fulfillmentStatus = SalesFulfillmentStatus.PENDING_APPROVAL;
     }
 
     public static SalesOrder create(
@@ -225,6 +232,34 @@ public class SalesOrder {
     public String getNote() { return note; }
 
     public SalesPaymentStatus getPaymentStatus() { return paymentStatus; }
+
+    public SalesFulfillmentStatus getFulfillmentStatus() { return fulfillmentStatus; }
+
+    public LocalDateTime getApprovedAt() { return approvedAt; }
+
+    public BigDecimal getTotalMissingQuantity() {
+        return this.items.stream()
+                .map(SalesOrderItem::getMissingQuantity)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    public void approve(SalesFulfillmentStatus fulfillmentStatus, LocalDateTime approvedAt) {
+        if (this.fulfillmentStatus != SalesFulfillmentStatus.PENDING_APPROVAL) {
+            throw new IllegalStateException("Sales order already approved");
+        }
+
+        if (fulfillmentStatus == null
+                || fulfillmentStatus == SalesFulfillmentStatus.PENDING_APPROVAL) {
+            throw new IllegalArgumentException("fulfillmentStatus must reflect the approval outcome");
+        }
+
+        if (approvedAt == null) {
+            throw new IllegalArgumentException("approvedAt is required");
+        }
+
+        this.fulfillmentStatus = fulfillmentStatus;
+        this.approvedAt = approvedAt;
+    }
 
     public String getPaymentProvider() { return paymentProvider; }
 

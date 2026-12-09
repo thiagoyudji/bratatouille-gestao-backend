@@ -49,6 +49,12 @@ public class SalesOrderItem {
     @Column(nullable = false)
     private Boolean costIncomplete;
 
+    @Column(nullable = false, precision = 19, scale = 3)
+    private BigDecimal fulfilledQuantity = BigDecimal.ZERO;
+
+    @Column(nullable = false, precision = 19, scale = 3)
+    private BigDecimal missingQuantity = BigDecimal.ZERO;
+
     protected SalesOrderItem() {
     }
 
@@ -125,5 +131,30 @@ public class SalesOrderItem {
 
     public Boolean getCostIncomplete() {
         return costIncomplete;
+    }
+
+    public BigDecimal getFulfilledQuantity() {
+        return fulfilledQuantity;
+    }
+
+    public BigDecimal getMissingQuantity() {
+        return missingQuantity;
+    }
+
+    public void recordFulfillment(BigDecimal fulfilledQuantity, BigDecimal missingQuantity) {
+        if (fulfilledQuantity == null || fulfilledQuantity.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("fulfilledQuantity cannot be negative");
+        }
+
+        if (missingQuantity == null || missingQuantity.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("missingQuantity cannot be negative");
+        }
+
+        if (fulfilledQuantity.add(missingQuantity).compareTo(this.quantity) != 0) {
+            throw new IllegalArgumentException("fulfilledQuantity + missingQuantity must equal quantity");
+        }
+
+        this.fulfilledQuantity = fulfilledQuantity;
+        this.missingQuantity = missingQuantity;
     }
 }

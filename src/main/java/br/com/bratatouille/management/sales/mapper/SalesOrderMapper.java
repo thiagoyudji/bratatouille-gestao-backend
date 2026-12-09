@@ -29,6 +29,8 @@ public class SalesOrderMapper {
         response.setPaymentCheckoutUrl(salesOrder.getPaymentCheckoutUrl());
         response.setPaymentInvoiceSlug(salesOrder.getPaymentInvoiceSlug());
         response.setPaidAt(ApiResponseMapperSupport.toUtc(salesOrder.getPaidAt()));
+        response.setFulfillmentStatus(SalesOrderResponse.FulfillmentStatusEnum.valueOf(salesOrder.getFulfillmentStatus().name()));
+        response.setApprovedAt(ApiResponseMapperSupport.toUtc(salesOrder.getApprovedAt()));
         response.setTotalAmount(salesOrder.getTotalAmount());
         response.setTotalCost(salesOrder.getTotalCost());
         response.setGrossProfit(salesOrder.getGrossProfit());
@@ -55,6 +57,8 @@ public class SalesOrderMapper {
         response.setUnitPricePf(item.getUnitPricePf());
         response.setUnitPricePj(item.getUnitPricePj());
         response.setCostIncomplete(item.getCostIncomplete());
+        response.setFulfilledQuantity(item.getFulfilledQuantity());
+        response.setMissingQuantity(item.getMissingQuantity());
         response.setTotalPrice(item.getTotalPrice());
         response.setUnitCost(item.getUnitCost());
         response.setTotalCost(item.getTotalCost());
