@@ -55,6 +55,8 @@ FinancialSummaryResponse:
       type: number
     totalSpent:
       type: number
+    totalProductionCosts:
+      type: number
     partners:
       type: array
       items:
