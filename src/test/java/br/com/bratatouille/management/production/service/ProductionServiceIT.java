@@ -1,5 +1,8 @@
 package br.com.bratatouille.management.production.service;
 
+import br.com.bratatouille.management.auth.entity.AuthUser;
+import br.com.bratatouille.management.auth.entity.UserRole;
+import br.com.bratatouille.management.auth.repository.AuthUserRepository;
 import br.com.bratatouille.management.generated.model.PurchaseCreateRequest;
 import br.com.bratatouille.management.generated.model.PurchaseItemRequest;
 import br.com.bratatouille.management.generated.model.PurchaseSplitRequest;
@@ -58,6 +61,9 @@ class ProductionServiceIT {
 
     @Autowired
     private PartnerRepository partnerRepository;
+
+    @Autowired
+    private AuthUserRepository authUserRepository;
 
     @Autowired
     private ItemRepository itemRepository;
@@ -326,6 +332,98 @@ class ProductionServiceIT {
         assertThrows(IllegalArgumentException.class, () -> productionService.create(request));
         assertEquals(0, new BigDecimal("100").compareTo(
                 stockRepository.findByItemId(flour.getId()).orElseThrow().getQuantity()));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void findAllAndFindByIdReturnExecutedProductionOutsideTransaction() {
+        // Regression for the phase-2 incident: the production was recorded and the
+        // stock moved, but /producao showed "Nenhuma produção registrada".
+        // Root cause: open-in-view=false and the read methods ran without a
+        // transaction, so mapping the lazy items collection failed and the
+        // listing errored out as if no production existed.
+        AuthUser listingAdmin = authUserRepository.save(
+                new AuthUser("listing-admin", "hash", UserRole.ADMIN));
+        Partner payer = new Partner(
+                "Listing Partner",
+                true,
+                new BigDecimal("50.00"),
+                LocalDateTime.of(2026, 8, 1, 10, 0),
+                Set.of(PartnerRole.ADMIN)
+        );
+        payer.associateAuthUser(listingAdmin);
+        payer = partnerRepository.save(payer);
+
+        Item flour = itemRepository.save(new Item(
+                "Listing Flour",
+                ItemType.INGREDIENT,
+                UnitType.G,
+                new BigDecimal("10.000"),
+                new BigDecimal("5.000"),
+                new BigDecimal("18.50"),
+                new BigDecimal("24.90")
+        ));
+
+        Item cake = itemRepository.save(new Item(
+                "Listing Cake",
+                ItemType.FINISHED_PRODUCT,
+                UnitType.UN,
+                new BigDecimal("10.000"),
+                new BigDecimal("5.000"),
+                new BigDecimal("18.50"),
+                new BigDecimal("24.90")
+        ));
+
+        seedPartnerPurchase(payer, flour, new BigDecimal("10.000"), new BigDecimal("20.00"));
+
+        Recipe recipe = recipeRepository.save(Recipe.create(
+                "Listing recipe",
+                cake,
+                List.of(new ItemQuantityData(flour, new BigDecimal("2.000"), BigDecimal.ONE))
+        ));
+
+        ProductionCreateRequest request = new ProductionCreateRequest();
+        request.setRecipeId(recipe.getId());
+        request.setProducedQuantity(new BigDecimal("2.000"));
+
+        ProductionResponse created = productionService.create(request);
+
+        List<ProductionResponse> all = productionService.findAll();
+        ProductionResponse listed = all.stream()
+                .filter(production -> production.getId().equals(created.getId()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Executed production missing from findAll listing"));
+
+        assertEquals(1, listed.getItems().size());
+        assertNotNull(listed.getLotId());
+        assertEquals("Listing recipe", listed.getRecipeName());
+
+        ProductionResponse byId = productionService.findById(created.getId());
+        assertEquals(created.getId(), byId.getId());
+        assertEquals(1, byId.getItems().size());
+        assertNotNull(byId.getLotId());
+    }
+
+    private void seedPartnerPurchase(Partner payer, Item item, BigDecimal quantity, BigDecimal totalValue) {
+        PurchaseCreateRequest request = new PurchaseCreateRequest();
+        request.setPayerType(PurchaseCreateRequest.PayerTypeEnum.PARTNER);
+        request.setPaidByPartnerId(payer.getId());
+        request.setPurchaseDate(LocalDate.of(2026, 8, 4));
+        request.setSupplier("Listing seed supplier");
+
+        PurchaseItemRequest purchaseItem = new PurchaseItemRequest();
+        purchaseItem.setItemId(item.getId());
+        purchaseItem.setQuantity(quantity);
+        purchaseItem.setUnit(PurchaseItemRequest.UnitEnum.G);
+        purchaseItem.setTotalValue(totalValue);
+        request.setItems(List.of(purchaseItem));
+
+        PurchaseSplitRequest split = new PurchaseSplitRequest();
+        split.setPartnerId(payer.getId());
+        split.setPercentage(new BigDecimal("100.00"));
+        request.setSplits(List.of(split));
+
+        purchaseService.create(request);
     }
 
     private void seedPurchase(Partner payer, Item item, BigDecimal quantity, BigDecimal totalValue) {

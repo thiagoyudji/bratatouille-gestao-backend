@@ -1,5 +1,8 @@
 package br.com.bratatouille.management.financial.service;
 
+import br.com.bratatouille.management.auth.entity.AuthUser;
+import br.com.bratatouille.management.auth.entity.UserRole;
+import br.com.bratatouille.management.auth.repository.AuthUserRepository;
 import br.com.bratatouille.management.generated.model.CashFlowEntryResponse;
 import br.com.bratatouille.management.generated.model.CashFlowSummaryResponse;
 import br.com.bratatouille.management.generated.model.OperationalCostCreateRequest;
@@ -16,8 +19,14 @@ import br.com.bratatouille.management.operationalCost.service.OperationalCostSer
 import br.com.bratatouille.management.partner.entity.Partner;
 import br.com.bratatouille.management.partner.entity.PartnerRole;
 import br.com.bratatouille.management.partner.repository.PartnerRepository;
+import br.com.bratatouille.management.generated.model.FinancialSummaryResponse;
+import br.com.bratatouille.management.generated.model.ProductionCreateRequest;
+import br.com.bratatouille.management.production.service.ProductionService;
 import br.com.bratatouille.management.purchase.repository.PurchaseRepository;
 import br.com.bratatouille.management.purchase.service.PurchaseService;
+import br.com.bratatouille.management.recipe.domain.ItemQuantityData;
+import br.com.bratatouille.management.recipe.entity.Recipe;
+import br.com.bratatouille.management.recipe.repository.RecipeRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -58,6 +67,15 @@ class FinancialServiceIT {
 
     @Autowired
     private OperationalCostRepository operationalCostRepository;
+
+    @Autowired
+    private ProductionService productionService;
+
+    @Autowired
+    private RecipeRepository recipeRepository;
+
+    @Autowired
+    private AuthUserRepository authUserRepository;
 
     @Test
     void getCashFlowByPeriodReturnsOpeningBalanceEntriesAndClosingBalance() {
@@ -104,6 +122,62 @@ class FinancialServiceIT {
     }
 
     @Test
+    void getFinancialSummaryByPeriodIncludesProductionCostsWithoutDoubleCounting() {
+        LocalDate startDate = LocalDate.of(2026, 1, 1);
+        LocalDate endDate = LocalDate.of(2027, 12, 31);
+
+        FinancialSummaryResponse before = financialService.getFinancialSummaryByPeriod(startDate, endDate);
+
+        AuthUser productionAdmin = authUserRepository.save(
+                new AuthUser("production-cost-admin", "hash", UserRole.ADMIN));
+        Partner payer = new Partner(
+                "Production Cost Partner",
+                true,
+                new BigDecimal("0.00"),
+                LocalDateTime.of(2026, 8, 4, 10, 0),
+                Set.of(PartnerRole.ADMIN)
+        );
+        payer.associateAuthUser(productionAdmin);
+        payer = partnerRepository.save(payer);
+        Item flour = saveItem("Production Flour");
+        Item cake = itemRepository.save(new Item(
+                "Production Cake",
+                ItemType.FINISHED_PRODUCT,
+                UnitType.UN,
+                new BigDecimal("10.000"),
+                new BigDecimal("5.000"),
+                new BigDecimal("18.50"),
+                new BigDecimal("24.90")
+        ));
+
+        // 10.000 g for R$ 20.00 -> unit cost R$ 2.00/g.
+        seedPurchaseWithQuantity(LocalDate.of(2026, 8, 4), payer, flour, new BigDecimal("10.000"), new BigDecimal("20.00"));
+
+        Recipe recipe = recipeRepository.save(Recipe.create(
+                "Production cost recipe",
+                cake,
+                List.of(new ItemQuantityData(flour, new BigDecimal("2.000"), BigDecimal.ONE))
+        ));
+
+        ProductionCreateRequest request = new ProductionCreateRequest();
+        request.setRecipeId(recipe.getId());
+        request.setProducedQuantity(new BigDecimal("2.000"));
+
+        // Consumes 4.000 g -> production total cost R$ 8.00.
+        productionService.create(request);
+
+        FinancialSummaryResponse after = financialService.getFinancialSummaryByPeriod(startDate, endDate);
+
+        BigDecimal productionDelta = after.getTotalProductionCosts().subtract(before.getTotalProductionCosts());
+        assertEquals(0, new BigDecimal("8.00").compareTo(productionDelta));
+
+        // The purchase counts once in totalSpent; the production cost must not
+        // be added on top of it (the inputs were already counted when bought).
+        BigDecimal spentDelta = after.getTotalSpent().subtract(before.getTotalSpent());
+        assertEquals(0, new BigDecimal("20.00").compareTo(spentDelta));
+    }
+
+    @Test
     void getCashFlowByPeriodRejectsInvalidPeriod() {
         LocalDate startDate = LocalDate.of(2026, 8, 31);
         LocalDate endDate = LocalDate.of(2026, 8, 1);
@@ -143,6 +217,28 @@ class FinancialServiceIT {
         PurchaseItemRequest purchaseItem = new PurchaseItemRequest();
         purchaseItem.setItemId(item.getId());
         purchaseItem.setQuantity(new BigDecimal("3.000"));
+        purchaseItem.setUnit(PurchaseItemRequest.UnitEnum.G);
+        purchaseItem.setTotalValue(totalValue);
+        request.setItems(List.of(purchaseItem));
+
+        PurchaseSplitRequest split = new PurchaseSplitRequest();
+        split.setPartnerId(paidBy.getId());
+        split.setPercentage(new BigDecimal("100.00"));
+        request.setSplits(List.of(split));
+
+        purchaseService.create(request);
+    }
+
+    private void seedPurchaseWithQuantity(LocalDate purchaseDate, Partner paidBy, Item item, BigDecimal quantity, BigDecimal totalValue) {
+        PurchaseCreateRequest request = new PurchaseCreateRequest();
+        request.setPayerType(PurchaseCreateRequest.PayerTypeEnum.PARTNER);
+        request.setPaidByPartnerId(paidBy.getId());
+        request.setPurchaseDate(purchaseDate);
+        request.setSupplier("Production cost supplier");
+
+        PurchaseItemRequest purchaseItem = new PurchaseItemRequest();
+        purchaseItem.setItemId(item.getId());
+        purchaseItem.setQuantity(quantity);
         purchaseItem.setUnit(PurchaseItemRequest.UnitEnum.G);
         purchaseItem.setTotalValue(totalValue);
         request.setItems(List.of(purchaseItem));

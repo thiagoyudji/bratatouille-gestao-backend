@@ -93,15 +93,17 @@ public class ProductionService {
         return productionMapper.toResponse(saved);
     }
 
+    @Transactional(readOnly = true)
     public List<ProductionResponse> findAll() {
-        return productionRepository.findAll()
+        return productionRepository.findAllWithDetails()
                 .stream()
                 .map(productionMapper::toResponse)
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public ProductionResponse findById(Long id) {
-        Production production = productionRepository.findById(id)
+        Production production = productionRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> new NoSuchElementException("Production not found"));
 
         return productionMapper.toResponse(production);

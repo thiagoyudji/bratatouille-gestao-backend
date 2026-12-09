@@ -20,6 +20,7 @@ import br.com.bratatouille.management.operationalCost.repository.OperationalCost
 import br.com.bratatouille.management.partner.entity.Partner;
 import br.com.bratatouille.management.purchase.entity.Purchase;
 import br.com.bratatouille.management.purchase.entity.PurchaseSplit;
+import br.com.bratatouille.management.production.repository.ProductionRepository;
 import br.com.bratatouille.management.purchase.repository.PurchaseRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,17 +36,20 @@ public class FinancialService {
 
     private final OperationalCostRepository operationalCostRepository;
     private final PurchaseRepository purchaseRepository;
+    private final ProductionRepository productionRepository;
     private final FinancialMapper financialMapper;
     private final FinancialSettlementCalculator settlementCalculator;
 
     public FinancialService(
             PurchaseRepository purchaseRepository,
             OperationalCostRepository operationalCostRepository,
+            ProductionRepository productionRepository,
             FinancialMapper financialMapper,
             FinancialSettlementCalculator settlementCalculator
     ) {
         this.purchaseRepository = purchaseRepository;
         this.operationalCostRepository = operationalCostRepository;
+        this.productionRepository = productionRepository;
         this.financialMapper = financialMapper;
         this.settlementCalculator = settlementCalculator;
     }
@@ -216,6 +220,14 @@ public class FinancialService {
                         .reduce(BigDecimal.ZERO, BigDecimal::add)
         );
 
+        // Production cost is informational here: the inputs were already counted
+        // as purchases when bought, so this total is NOT added to totalSpent
+        // (that would double-count the same money). It exists so the cost of
+        // what was produced in the period is visible in the Financeiro.
+        BigDecimal totalProductionCosts = MoneyUtils.normalize(
+                productionRepository.sumTotalCostByProductionDateBetween(startDate, endDate)
+        );
+
         FinancialSummaryResponse response = new FinancialSummaryResponse();
 
         response.setStartDate(startDate);
@@ -223,6 +235,7 @@ public class FinancialService {
         response.setTotalPurchases(totalPurchases);
         response.setTotalOperationalCosts(totalOperationalCosts);
         response.setTotalSpent(MoneyUtils.normalize(totalPurchases.add(totalOperationalCosts)));
+        response.setTotalProductionCosts(totalProductionCosts);
 
         response.setPartners(
                 calculatePartnerSummaries(purchases, operationalCosts)

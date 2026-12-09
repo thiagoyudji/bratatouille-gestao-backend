@@ -6,9 +6,39 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface ProductionRepository extends JpaRepository<Production, Long> {
+
+    @Query("""
+        SELECT DISTINCT p FROM Production p
+        LEFT JOIN FETCH p.items
+        LEFT JOIN FETCH p.lot
+        JOIN FETCH p.recipe r
+        JOIN FETCH r.outputItem
+        ORDER BY p.id
+        """)
+    List<Production> findAllWithDetails();
+
+    @Query("""
+        SELECT p FROM Production p
+        LEFT JOIN FETCH p.items
+        LEFT JOIN FETCH p.lot
+        JOIN FETCH p.recipe r
+        JOIN FETCH r.outputItem
+        WHERE p.id = :id
+        """)
+    Optional<Production> findByIdWithDetails(Long id);
+
+    @Query("""
+        SELECT COALESCE(SUM(p.totalCost), 0)
+        FROM Production p
+        WHERE p.productionDate BETWEEN :startDate AND :endDate
+        """)
+    BigDecimal sumTotalCostByProductionDateBetween(LocalDate startDate, LocalDate endDate);
 
     @Query("""
         SELECT COALESCE(SUM(p.totalCost) / NULLIF(SUM(p.producedQuantity), 0), 0)
