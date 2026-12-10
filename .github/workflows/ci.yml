@@ -1,0 +1,37 @@
+# APLICAR EM: thiagoyudji/bratatouille-gestao-backend -> .github/workflows/ci.yml
+# Secrets necessarios (Settings > Secrets and variables > Actions):
+#   VPS_HOST=191.252.113.128  VPS_USER=deploy  VPS_PORT=22
+#   VPS_SSH_KEY=<chave privada ed25519 cuja publica esta no authorized_keys do VPS>
+# GHCR: usa o GITHUB_TOKEN automatico (packages: write) - nenhum secret extra.
+# Deploy NAO roda em PR. So push em master ou workflow_dispatch.
+# Modelo de branches (ESTEIRA-QA.md): PR p/ develop exige este CI verde; promocao p/ master exige o QA Gate verde.
+
+name: CI
+
+on:
+  push:
+    branches: [master, develop]
+  pull_request:
+    branches: [develop, master]
+
+concurrency:
+  group: ci-bratatouille-gestao-backend-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build + testes
+        run: ./mvnw -B verify
+      - name: Docker build (check)
+        run: docker build -t bratatouille-gestao-backend:ci .
