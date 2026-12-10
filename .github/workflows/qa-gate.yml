@@ -1,0 +1,83 @@
+# QA GATE — promocao develop -> master. Check OBRIGATORIO na branch protection da master (ver ESTEIRA-QA.md).
+# APLICAR EM: thiagoyudji/bratatouille-gestao-backend -> .github/workflows/qa-gate.yml
+# Pre-requisito do smoke: develop deployada no Render de teste (workflow deploy-develop.yml deste pacote).
+# Secrets/variaveis:
+#   STAGING_URL (variable) = URL do backend de teste no Render (ex.: https://bratatouille-gestao-backend.onrender.com)
+# Cobertura: o pom JA tem JaCoCo com minimo de 50% de linhas ligado ao verify (snapshot local) —
+#   ./mvnw verify reprova sozinho abaixo disso. Nao baixar esse numero.
+# Dependency review: NAO ha job aqui de proposito — o repo JA tem dependency-review.yml proprio
+#   (PR p/ master + merge_group, fail-on-severity: high), que roda nos mesmos PRs deste gate.
+#   Na branch protection da master, marcar TAMBEM o check "Dependency review" (desse workflow
+#   existente) como obrigatorio, junto dos jobs deste QA Gate.
+
+name: QA Gate
+
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: qa-gate-gestao-backend-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  full-tests:
+    name: Full tests (unit + integration, Postgres real)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: qa
+          POSTGRES_DB: gestao_qa
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U qa" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Suite completa + cobertura (JaCoCo >= 50% linhas, regra do pom)
+        run: ./mvnw -B verify
+      - name: Docker build (check)
+        run: docker build -t bratatouille-gestao-backend:qa .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: |
+            target/surefire-reports
+            target/failsafe-reports
+            target/site/jacoco
+          if-no-files-found: ignore
+
+  staging-smoke:
+    name: Smoke E2E contra o staging (Render/develop)
+    runs-on: ubuntu-latest
+    env:
+      STAGING_URL: ${{ vars.STAGING_URL }}
+    steps:
+      - name: Aguardar staging responder (deploy da develop)
+        run: |
+          if [ -z "$STAGING_URL" ]; then echo "STAGING_URL nao configurada - smoke pulado (configurar a variable p/ ativar)"; exit 0; fi
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 10 "$STAGING_URL/actuator/health"; then echo "staging UP"; exit 0; fi
+            sleep 20
+          done
+          echo "staging nao respondeu em ~10 min: $STAGING_URL"; exit 1
+      - name: Smoke de API
+        run: |
+          if [ -z "$STAGING_URL" ]; then exit 0; fi
+          curl -fsS --max-time 10 "$STAGING_URL/actuator/health" | grep -q '"status":"UP"'
+          echo "smoke OK"
+      # E2E de regra de negocio (fluxos de QA ja testados manualmente pela Muse em 2026-12-10:
+      # item sem preco recusado, compra socio x empresa, venda acima do estoque etc.) ainda NAO esta
+      # automatizado neste repo — automatizar esses fluxos e o proximo passo. Ver ESTEIRA-QA.md.
