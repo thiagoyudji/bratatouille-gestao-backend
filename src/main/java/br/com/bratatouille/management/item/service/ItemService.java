@@ -10,6 +10,7 @@ import br.com.bratatouille.management.item.mapper.ItemMapper;
 import br.com.bratatouille.management.item.repository.ItemRepository;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.NoSuchElementException;
 
@@ -78,13 +79,31 @@ public class ItemService {
         Item item = itemRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Item not found"));
 
+        BigDecimal mergedPricePf = request.getPricePf() == null ? item.getPricePf() : request.getPricePf();
+        BigDecimal mergedPricePj = request.getPricePj() == null ? item.getPricePj() : request.getPricePj();
+
+        // A finished product must never remain price-less after an edit:
+        // recipe outputs are born without prices on purpose, and "empty
+        // price" here means "keep current value" — which for them is none.
+        // The first edit of a finished product must set both prices.
+        // Ingredients and packaging keep the lenient behavior.
+        if (item.getType() == ItemType.FINISHED_PRODUCT) {
+            if (mergedPricePf == null) {
+                throw new IllegalArgumentException("pricePf is required");
+            }
+
+            if (mergedPricePj == null) {
+                throw new IllegalArgumentException("pricePj is required");
+            }
+        }
+
         item.update(
                 request.getName(),
                 request.getLowStockThreshold() == null ? item.getLowStockThreshold() : request.getLowStockThreshold(),
                 request.getCriticalStockThreshold() == null ? item.getCriticalStockThreshold() : request.getCriticalStockThreshold(),
                 request.getActive(),
-                request.getPricePf() == null ? item.getPricePf() : request.getPricePf(),
-                request.getPricePj() == null ? item.getPricePj() : request.getPricePj()
+                mergedPricePf,
+                mergedPricePj
         );
 
         return itemMapper.toResponse(itemRepository.save(item));

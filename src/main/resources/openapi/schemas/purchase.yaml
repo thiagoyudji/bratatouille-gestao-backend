@@ -62,6 +62,8 @@ PurchaseNewItemRequest:
     - name
     - type
     - baseUnit
+    - pricePf
+    - pricePj
   properties:
     name:
       type: string
@@ -74,6 +76,10 @@ PurchaseNewItemRequest:
     lowStockThreshold:
       type: number
     criticalStockThreshold:
+      type: number
+    pricePf:
+      type: number
+    pricePj:
       type: number
 
 PurchaseSplitRequest:

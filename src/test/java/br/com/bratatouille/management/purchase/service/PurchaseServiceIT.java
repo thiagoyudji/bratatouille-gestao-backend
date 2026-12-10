@@ -308,6 +308,8 @@ class PurchaseServiceIT {
         newItem.setName("Integrated pepper");
         newItem.setType(PurchaseNewItemRequest.TypeEnum.INGREDIENT);
         newItem.setBaseUnit(PurchaseNewItemRequest.BaseUnitEnum.G);
+        newItem.setPricePf(new BigDecimal("9.90"));
+        newItem.setPricePj(new BigDecimal("7.50"));
 
         PurchaseItemRequest purchaseItem = new PurchaseItemRequest();
         purchaseItem.setNewItem(newItem);
@@ -324,5 +326,73 @@ class PurchaseServiceIT {
         assertEquals(1, response.getItems().size());
         assertTrue(response.getSplits().isEmpty());
         assertTrue(purchaseRepository.findById(response.getId()).orElseThrow().getPaidBy() == null);
+    }
+
+    private PurchaseCreateRequest requestWithNewItem(String itemName, BigDecimal pricePf, BigDecimal pricePj) {
+        PurchaseNewItemRequest newItem = new PurchaseNewItemRequest();
+        newItem.setName(itemName);
+        newItem.setType(PurchaseNewItemRequest.TypeEnum.INGREDIENT);
+        newItem.setBaseUnit(PurchaseNewItemRequest.BaseUnitEnum.G);
+        newItem.setPricePf(pricePf);
+        newItem.setPricePj(pricePj);
+
+        PurchaseItemRequest purchaseItem = new PurchaseItemRequest();
+        purchaseItem.setNewItem(newItem);
+        purchaseItem.setQuantity(new BigDecimal("1000"));
+        purchaseItem.setUnit(PurchaseItemRequest.UnitEnum.G);
+        purchaseItem.setTotalValue(new BigDecimal("20.00"));
+
+        PurchaseCreateRequest request = new PurchaseCreateRequest();
+        request.setPayerType(PurchaseCreateRequest.PayerTypeEnum.BRATATOUILLE);
+        request.setPurchaseDate(LocalDate.of(2026, 8, 19));
+        request.setSupplier("Price rule supplier");
+        request.setItems(List.of(purchaseItem));
+        return request;
+    }
+
+    @Test
+    void createPurchaseWithNewItemRejectsMissingPricePf() {
+        long initialPurchaseCount = purchaseRepository.count();
+
+        PurchaseCreateRequest request = requestWithNewItem("Priceless PF herb", null, new BigDecimal("7.50"));
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> purchaseService.create(request));
+
+        assertEquals("pricePf is required", exception.getMessage());
+        assertEquals(initialPurchaseCount, purchaseRepository.count());
+        assertTrue(itemRepository.findAll().stream()
+                .noneMatch(item -> item.getName().equals("Priceless PF herb")));
+    }
+
+    @Test
+    void createPurchaseWithNewItemRejectsMissingPricePj() {
+        long initialPurchaseCount = purchaseRepository.count();
+
+        PurchaseCreateRequest request = requestWithNewItem("Priceless PJ herb", new BigDecimal("9.90"), null);
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> purchaseService.create(request));
+
+        assertEquals("pricePj is required", exception.getMessage());
+        assertEquals(initialPurchaseCount, purchaseRepository.count());
+        assertTrue(itemRepository.findAll().stream()
+                .noneMatch(item -> item.getName().equals("Priceless PJ herb")));
+    }
+
+    @Test
+    void createPurchaseWithNewItemPersistsPrices() {
+        PurchaseCreateRequest request = requestWithNewItem(
+                "Priced herb", new BigDecimal("35.00"), new BigDecimal("22.10"));
+
+        PurchaseResponse response = purchaseService.create(request);
+
+        assertEquals(1, response.getItems().size());
+        Long createdItemId = response.getItems().get(0).getItemId();
+        assertNotNull(createdItemId);
+
+        Item createdItem = itemRepository.findById(createdItemId).orElseThrow();
+        assertEquals(new BigDecimal("35.00"), createdItem.getPricePf());
+        assertEquals(new BigDecimal("22.10"), createdItem.getPricePj());
     }
 }

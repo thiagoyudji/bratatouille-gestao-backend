@@ -2,6 +2,10 @@ package br.com.bratatouille.management.item.service;
 
 import br.com.bratatouille.management.generated.model.CreateItemRequest;
 import br.com.bratatouille.management.generated.model.ItemResponse;
+import br.com.bratatouille.management.generated.model.UpdateItemRequest;
+import br.com.bratatouille.management.item.entity.Item;
+import br.com.bratatouille.management.item.entity.ItemType;
+import br.com.bratatouille.management.item.entity.UnitType;
 import br.com.bratatouille.management.item.repository.ItemRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,6 +17,7 @@ import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest
@@ -89,5 +94,80 @@ class ItemServiceIT {
 
         assertThrows(IllegalArgumentException.class, () -> itemService.create(request));
         assertEquals(initialCount, itemRepository.count());
+    }
+
+    private Item savePriceLessItem(String name, ItemType type) {
+        return itemRepository.save(new Item(
+                name,
+                type,
+                UnitType.UN,
+                new BigDecimal("5.000"),
+                new BigDecimal("2.000")
+        ));
+    }
+
+    @Test
+    void updateFinishedProductWithoutPricesIsRejected() {
+        // Recipe outputs are born without prices on purpose; the first edit
+        // of a finished product must set the prices instead of silently
+        // keeping "no price" forever.
+        Item item = savePriceLessItem("Priceless tapenade", ItemType.FINISHED_PRODUCT);
+
+        UpdateItemRequest request = new UpdateItemRequest();
+        request.setName("Priceless tapenade");
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> itemService.update(item.getId(), request));
+
+        assertEquals("pricePf is required", exception.getMessage());
+        assertNull(itemRepository.findById(item.getId()).orElseThrow().getPricePf());
+        assertNull(itemRepository.findById(item.getId()).orElseThrow().getPricePj());
+    }
+
+    @Test
+    void updateFinishedProductWithOnlyOnePriceIsRejected() {
+        Item item = savePriceLessItem("Half priced jam", ItemType.FINISHED_PRODUCT);
+
+        UpdateItemRequest request = new UpdateItemRequest();
+        request.setName("Half priced jam");
+        request.setPricePf(new BigDecimal("35.00"));
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> itemService.update(item.getId(), request));
+
+        assertEquals("pricePj is required", exception.getMessage());
+    }
+
+    @Test
+    void updateFinishedProductProvidingPricesSucceeds() {
+        Item item = savePriceLessItem("Jam awaiting price", ItemType.FINISHED_PRODUCT);
+
+        UpdateItemRequest request = new UpdateItemRequest();
+        request.setName("Jam awaiting price");
+        request.setPricePf(new BigDecimal("35.00"));
+        request.setPricePj(new BigDecimal("22.10"));
+
+        ItemResponse updated = itemService.update(item.getId(), request);
+
+        assertEquals(new BigDecimal("35.00"), updated.getPricePf());
+        assertEquals(new BigDecimal("22.10"), updated.getPricePj());
+
+        Item persisted = itemRepository.findById(item.getId()).orElseThrow();
+        assertEquals(new BigDecimal("35.00"), persisted.getPricePf());
+        assertEquals(new BigDecimal("22.10"), persisted.getPricePj());
+    }
+
+    @Test
+    void updateIngredientWithoutPricesRemainsAllowed() {
+        Item item = savePriceLessItem("Priceless basil", ItemType.INGREDIENT);
+
+        UpdateItemRequest request = new UpdateItemRequest();
+        request.setName("Priceless basil (fresh)");
+
+        ItemResponse updated = itemService.update(item.getId(), request);
+
+        assertEquals("Priceless basil (fresh)", updated.getName());
+        assertNull(updated.getPricePf());
+        assertNull(updated.getPricePj());
     }
 }
