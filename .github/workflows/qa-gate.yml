@@ -49,7 +49,7 @@ jobs:
         run: ./mvnw -B verify
       - name: Docker build (check)
         run: docker build -t bratatouille-gestao-backend:qa .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: test-reports
