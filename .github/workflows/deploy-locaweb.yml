@@ -1,0 +1,66 @@
+# NOTA: este repo ja tem deploy-prod.yml -> Render (test + hook). Este arquivo SUBSTITUI esse fluxo na migracao p/ Locaweb.
+# Aplicar como deploy-locaweb.yml e, no corte, desativar/aposentar o deploy-prod.yml para nao deployar nos dois lugares.
+# APLICAR EM: thiagoyudji/bratatouille-gestao-backend -> .github/workflows/deploy-locaweb.yml
+# Secrets necessarios (Settings > Secrets and variables > Actions):
+#   VPS_HOST=191.252.113.128  VPS_USER=deploy  VPS_PORT=22
+#   VPS_SSH_KEY=<chave privada ed25519 cuja publica esta no authorized_keys do VPS>
+# GHCR: usa o GITHUB_TOKEN automatico (packages: write) - nenhum secret extra.
+# Deploy NAO roda em PR. So push em master ou workflow_dispatch.
+# Pos-deploy: o step Healthcheck E o smoke pos-deploy (falhou = deploy considerado quebrado).
+# Rollback: cada build publica a tag do SHA no GHCR. Voltar = na VPS, na stack do servico:
+#   IMAGE_TAG=<sha-do-deploy-anterior> docker compose up -d <servico>   (nunca usar :latest p/ rollback)
+# master e protegido (sem push direto, PR develop->master com QA Gate verde) - ver ESTEIRA-QA.md.
+
+name: Deploy Locaweb
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-bratatouille-gestao-backend
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/thiagoyudji/bratatouille-gestao-backend:latest
+            ghcr.io/thiagoyudji/bratatouille-gestao-backend:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Deploy na VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" \
+            "cd /opt/stacks/gestao && IMAGE_TAG=${{ github.sha }} docker compose pull backend && IMAGE_TAG=${{ github.sha }} docker compose up -d backend && docker compose ps backend"
+      - name: Healthcheck
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS --max-time 10 "https://api.bratatouille.com.br/actuator/health"; then echo OK; exit 0; fi
+            sleep 10
+          done
+          echo "healthcheck falhou: https://api.bratatouille.com.br/actuator/health"; exit 1
