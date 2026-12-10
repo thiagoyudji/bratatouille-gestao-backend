@@ -94,6 +94,31 @@ public class SellableStockService {
         return sellableStockMapper.toAdminResponse(saved, stock);
     }
 
+    /**
+     * Guarantees the showcase (fake-stock) row exists for a finished product
+     * that already has both sale prices, creating it as infinite + active with
+     * the item prices copied. Idempotent: an existing row is left untouched,
+     * so a manual admin configuration is never overwritten. A product that is
+     * not finished or has no prices is rejected by the same validation used
+     * by the admin upsert — it never enters the showcase price-less.
+     */
+    @Transactional
+    public void ensureSellableStock(Item item) {
+        validateFinishedProduct(item);
+
+        if (sellableStockRepository.findByItemId(item.getId()).isPresent()) {
+            return;
+        }
+
+        sellableStockRepository.save(SellableStock.create(
+                item,
+                true,
+                true,
+                item.getPricePf(),
+                item.getPricePj()
+        ));
+    }
+
     private SellableStockAdminResponse toAdminResponse(SellableStock sellableStock) {
         Stock stock = stockRepository.findByItemId(sellableStock.getItem().getId()).orElse(null);
 

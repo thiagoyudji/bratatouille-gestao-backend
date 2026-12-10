@@ -12,6 +12,7 @@ import br.com.bratatouille.management.recipe.domain.ItemQuantityData;
 import br.com.bratatouille.management.recipe.entity.Recipe;
 import br.com.bratatouille.management.recipe.mapper.RecipeMapper;
 import br.com.bratatouille.management.recipe.repository.RecipeRepository;
+import br.com.bratatouille.management.sellableStock.service.SellableStockService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,15 +25,18 @@ public class RecipeService {
     private final RecipeRepository recipeRepository;
     private final ItemRepository itemRepository;
     private final RecipeMapper recipeMapper;
+    private final SellableStockService sellableStockService;
 
     public RecipeService(
             RecipeRepository recipeRepository,
             ItemRepository itemRepository,
-            RecipeMapper recipeMapper
+            RecipeMapper recipeMapper,
+            SellableStockService sellableStockService
     ) {
         this.recipeRepository = recipeRepository;
         this.itemRepository = itemRepository;
         this.recipeMapper = recipeMapper;
+        this.sellableStockService = sellableStockService;
     }
 
     @Transactional
@@ -40,6 +44,8 @@ public class RecipeService {
         Item outputItem = resolveOutputItem(request);
 
         validateOutputItem(outputItem);
+
+        ensureSellableStockIfPriced(outputItem);
 
         List<ItemQuantityData> itemsData = buildItemsData(request.getItems());
 
@@ -106,6 +112,15 @@ public class RecipeService {
         recipe.deactivate();
 
         return recipeMapper.toResponse(recipe);
+    }
+
+    private void ensureSellableStockIfPriced(Item item) {
+        // Recipe outputs are born without prices on purpose: they only
+        // enter the showcase once they have both prices (at birth when an
+        // already-priced item is reused, or later via ItemService.update).
+        if (item.getPricePf() != null && item.getPricePj() != null) {
+            sellableStockService.ensureSellableStock(item);
+        }
     }
 
     private Recipe findRecipe(Long id) {
