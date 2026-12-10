@@ -9,6 +9,8 @@ import br.com.bratatouille.management.item.entity.ItemType;
 import br.com.bratatouille.management.item.entity.UnitType;
 import br.com.bratatouille.management.item.repository.ItemRepository;
 import br.com.bratatouille.management.recipe.repository.RecipeRepository;
+import br.com.bratatouille.management.sellableStock.entity.SellableStock;
+import br.com.bratatouille.management.sellableStock.repository.SellableStockRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -36,6 +38,9 @@ class RecipeServiceIT {
 
     @Autowired
     private ItemRepository itemRepository;
+
+    @Autowired
+    private SellableStockRepository sellableStockRepository;
 
     @Test
     void createUpdateAndToggleRecipeLifecycle() {
@@ -108,6 +113,41 @@ class RecipeServiceIT {
 
         assertThrows(IllegalArgumentException.class, () -> recipeService.create(request));
         assertEquals(initialCount, recipeRepository.count());
+    }
+
+    @Test
+    void createRecipeWithPricedOutputItemCreatesSellableStockRow() {
+        Item flour = saveItem("Flour", ItemType.INGREDIENT);
+        Item cake = saveItem("Cake", ItemType.FINISHED_PRODUCT);
+
+        RecipeCreateRequest request = new RecipeCreateRequest();
+        request.setName("Cake base");
+        request.setOutputItemId(cake.getId());
+        request.setItems(java.util.List.of(recipeItem(flour.getId(), new BigDecimal("2.000"))));
+
+        recipeService.create(request);
+
+        SellableStock row = sellableStockRepository.findByItemId(cake.getId()).orElseThrow();
+        assertEquals(Boolean.TRUE, row.getInfinite());
+        assertEquals(Boolean.TRUE, row.getActive());
+        assertEquals(new BigDecimal("18.50"), row.getPricePf());
+        assertEquals(new BigDecimal("24.90"), row.getPricePj());
+    }
+
+    @Test
+    void createRecipeWithNewPriceLessOutputItemDoesNotCreateSellableStockRow() {
+        Item flour = saveItem("Flour", ItemType.INGREDIENT);
+
+        RecipeCreateRequest request = new RecipeCreateRequest();
+        request.setName("Brand new jam");
+        request.setItems(java.util.List.of(recipeItem(flour.getId(), new BigDecimal("2.000"))));
+
+        RecipeResponse created = recipeService.create(request);
+
+        // The output item is born without prices on purpose, so it must stay
+        // out of the showcase until it gains prices.
+        assertNotNull(created.getOutputItemId());
+        assertTrue(sellableStockRepository.findByItemId(created.getOutputItemId()).isEmpty());
     }
 
     private Item saveItem(String name, ItemType type) {

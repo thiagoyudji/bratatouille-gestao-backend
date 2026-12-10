@@ -7,6 +7,8 @@ import br.com.bratatouille.management.item.entity.Item;
 import br.com.bratatouille.management.item.entity.ItemType;
 import br.com.bratatouille.management.item.entity.UnitType;
 import br.com.bratatouille.management.item.repository.ItemRepository;
+import br.com.bratatouille.management.sellableStock.entity.SellableStock;
+import br.com.bratatouille.management.sellableStock.repository.SellableStockRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -19,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -30,6 +33,9 @@ class ItemServiceIT {
 
     @Autowired
     private ItemRepository itemRepository;
+
+    @Autowired
+    private SellableStockRepository sellableStockRepository;
 
     @Test
     void createAndFindItemPersistsInventoryRules() {
@@ -155,6 +161,62 @@ class ItemServiceIT {
         Item persisted = itemRepository.findById(item.getId()).orElseThrow();
         assertEquals(new BigDecimal("35.00"), persisted.getPricePf());
         assertEquals(new BigDecimal("22.10"), persisted.getPricePj());
+    }
+
+    @Test
+    void createFinishedProductCreatesSellableStockRow() {
+        CreateItemRequest request = new CreateItemRequest();
+        request.setName("Tapenade");
+        request.setType(CreateItemRequest.TypeEnum.FINISHED_PRODUCT);
+        request.setBaseUnit(CreateItemRequest.BaseUnitEnum.UN);
+        request.setLowStockThreshold(new BigDecimal("10.000"));
+        request.setCriticalStockThreshold(new BigDecimal("5.000"));
+        request.setPricePf(new BigDecimal("35.00"));
+        request.setPricePj(new BigDecimal("22.10"));
+
+        ItemResponse created = itemService.create(request);
+
+        SellableStock row = sellableStockRepository.findByItemId(created.getId()).orElseThrow();
+        assertEquals(Boolean.TRUE, row.getInfinite());
+        assertEquals(Boolean.TRUE, row.getActive());
+        assertEquals(new BigDecimal("35.00"), row.getPricePf());
+        assertEquals(new BigDecimal("22.10"), row.getPricePj());
+    }
+
+    @Test
+    void createIngredientDoesNotCreateSellableStockRow() {
+        CreateItemRequest request = new CreateItemRequest();
+        request.setName("Basil");
+        request.setType(CreateItemRequest.TypeEnum.INGREDIENT);
+        request.setBaseUnit(CreateItemRequest.BaseUnitEnum.G);
+        request.setLowStockThreshold(new BigDecimal("10.000"));
+        request.setCriticalStockThreshold(new BigDecimal("5.000"));
+        request.setPricePf(new BigDecimal("18.50"));
+        request.setPricePj(new BigDecimal("24.90"));
+
+        ItemResponse created = itemService.create(request);
+
+        assertTrue(sellableStockRepository.findByItemId(created.getId()).isEmpty());
+    }
+
+    @Test
+    void updateFinishedProductProvidingPricesCreatesSellableStockRow() {
+        // The real "gain prices" path for recipe outputs: the first edit that
+        // completes both prices must also put the product in the showcase.
+        Item item = savePriceLessItem("Jam awaiting showcase", ItemType.FINISHED_PRODUCT);
+
+        UpdateItemRequest request = new UpdateItemRequest();
+        request.setName("Jam awaiting showcase");
+        request.setPricePf(new BigDecimal("35.00"));
+        request.setPricePj(new BigDecimal("22.10"));
+
+        itemService.update(item.getId(), request);
+
+        SellableStock row = sellableStockRepository.findByItemId(item.getId()).orElseThrow();
+        assertEquals(Boolean.TRUE, row.getInfinite());
+        assertEquals(Boolean.TRUE, row.getActive());
+        assertEquals(new BigDecimal("35.00"), row.getPricePf());
+        assertEquals(new BigDecimal("22.10"), row.getPricePj());
     }
 
     @Test

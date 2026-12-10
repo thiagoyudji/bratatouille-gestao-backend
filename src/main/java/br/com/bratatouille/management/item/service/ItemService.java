@@ -8,7 +8,9 @@ import br.com.bratatouille.management.item.entity.ItemType;
 import br.com.bratatouille.management.item.entity.UnitType;
 import br.com.bratatouille.management.item.mapper.ItemMapper;
 import br.com.bratatouille.management.item.repository.ItemRepository;
+import br.com.bratatouille.management.sellableStock.service.SellableStockService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -19,13 +21,17 @@ public class ItemService {
 
     private final ItemMapper itemMapper;
     private final ItemRepository itemRepository;
+    private final SellableStockService sellableStockService;
 
     public ItemService(ItemRepository itemRepository,
-                       ItemMapper itemMapper) {
+                       ItemMapper itemMapper,
+                       SellableStockService sellableStockService) {
         this.itemMapper = itemMapper;
         this.itemRepository = itemRepository;
+        this.sellableStockService = sellableStockService;
     }
 
+    @Transactional
     public ItemResponse create(CreateItemRequest request) {
         // Decided rule (Thiago, 2026-12-09): price is required at item
         // registration — a price-less item silently behaves as R$ 0 and breaks
@@ -54,6 +60,10 @@ public class ItemService {
 
         Item saved = itemRepository.save(item);
 
+        if (saved.getType() == ItemType.FINISHED_PRODUCT) {
+            sellableStockService.ensureSellableStock(saved);
+        }
+
         return itemMapper.toResponse(saved);
     }
 
@@ -75,6 +85,7 @@ public class ItemService {
         return itemMapper.toResponse(item);
     }
 
+    @Transactional
     public ItemResponse update(Long id, UpdateItemRequest request) {
         Item item = itemRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Item not found"));
@@ -106,7 +117,13 @@ public class ItemService {
                 mergedPricePj
         );
 
-        return itemMapper.toResponse(itemRepository.save(item));
+        Item saved = itemRepository.save(item);
+
+        if (saved.getType() == ItemType.FINISHED_PRODUCT) {
+            sellableStockService.ensureSellableStock(saved);
+        }
+
+        return itemMapper.toResponse(saved);
     }
 
     public ItemResponse deactivate(Long id) {
