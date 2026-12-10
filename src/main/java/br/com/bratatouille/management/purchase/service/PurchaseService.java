@@ -10,6 +10,7 @@ import br.com.bratatouille.management.item.entity.Item;
 import br.com.bratatouille.management.item.entity.ItemType;
 import br.com.bratatouille.management.item.entity.UnitType;
 import br.com.bratatouille.management.item.domain.QuantityUnitConverter;
+import br.com.bratatouille.management.financialClosing.service.FinancialClosingValidationService;
 import br.com.bratatouille.management.item.repository.ItemRepository;
 import br.com.bratatouille.management.partner.entity.Partner;
 import br.com.bratatouille.management.partner.repository.PartnerRepository;
@@ -38,24 +39,29 @@ public class PurchaseService {
     private final PartnerRepository partnerRepository;
     private final ItemRepository itemRepository;
     private final StockService stockService;
+    private final FinancialClosingValidationService closingValidationService;
 
     public PurchaseService(
             PurchaseRepository purchaseRepository,
             PurchaseMapper purchaseMapper,
             PartnerRepository partnerRepository,
             ItemRepository itemRepository,
-            StockService stockService
+            StockService stockService,
+            FinancialClosingValidationService closingValidationService
     ) {
         this.purchaseRepository = purchaseRepository;
         this.purchaseMapper = purchaseMapper;
         this.partnerRepository = partnerRepository;
         this.itemRepository = itemRepository;
         this.stockService = stockService;
+        this.closingValidationService = closingValidationService;
     }
 
     @Transactional
     public PurchaseResponse create(PurchaseCreateRequest request) {
         validate(request);
+
+        closingValidationService.validateNotClosed(request.getPurchaseDate());
 
         Partner payer = resolvePayer(request);
 

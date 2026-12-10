@@ -3,6 +3,8 @@ package br.com.bratatouille.management.production.service;
 import br.com.bratatouille.management.auth.entity.AuthUser;
 import br.com.bratatouille.management.auth.entity.UserRole;
 import br.com.bratatouille.management.auth.repository.AuthUserRepository;
+import br.com.bratatouille.management.financialClosing.entity.FinancialClosing;
+import br.com.bratatouille.management.financialClosing.repository.FinancialClosingRepository;
 import br.com.bratatouille.management.generated.model.PurchaseCreateRequest;
 import br.com.bratatouille.management.generated.model.PurchaseItemRequest;
 import br.com.bratatouille.management.generated.model.PurchaseSplitRequest;
@@ -79,6 +81,9 @@ class ProductionServiceIT {
 
     @Autowired
     private LotRepository lotRepository;
+
+    @Autowired
+    private FinancialClosingRepository financialClosingRepository;
 
     @SpyBean
     private StockService stockService;
@@ -402,6 +407,97 @@ class ProductionServiceIT {
         assertEquals(created.getId(), byId.getId());
         assertEquals(1, byId.getItems().size());
         assertNotNull(byId.getLotId());
+    }
+
+    @Test
+    void createProductionRejectsWhenProductionDateIsInsideClosedPeriod() {
+        long initialProductionCount = productionRepository.count();
+
+        LocalDate today = LocalDate.now();
+        financialClosingRepository.save(new FinancialClosing(
+                today.minusDays(1), today.plusDays(1), "{}"));
+
+        Item flour = itemRepository.save(new Item("Guard flour", ItemType.INGREDIENT, UnitType.G, null, null));
+        Item cake = itemRepository.save(new Item("Guard cake", ItemType.FINISHED_PRODUCT, UnitType.UN, null, null));
+        stockRepository.save(new Stock(flour, new BigDecimal("100")));
+
+        Recipe recipe = recipeRepository.save(Recipe.create(
+                "Guard recipe",
+                cake,
+                List.of(new ItemQuantityData(flour, new BigDecimal("2.000"), BigDecimal.ONE))
+        ));
+
+        ProductionCreateRequest request = new ProductionCreateRequest();
+        request.setRecipeId(recipe.getId());
+        request.setProducedQuantity(new BigDecimal("2"));
+
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class, () -> productionService.create(request));
+
+        assertEquals("Cannot modify data from a closed period", exception.getMessage());
+        assertEquals(initialProductionCount, productionRepository.count());
+    }
+
+    @Test
+    void createProductionNormalizesMoneyToScaleTwoAndCalculatedQuantitiesToScaleThree() {
+        Item flour = itemRepository.save(new Item(
+                "Normalization flour",
+                ItemType.INGREDIENT,
+                UnitType.G,
+                new BigDecimal("10.000"),
+                new BigDecimal("5.000"),
+                new BigDecimal("18.50"),
+                new BigDecimal("24.90")
+        ));
+        Item cake = itemRepository.save(new Item(
+                "Normalization cake",
+                ItemType.FINISHED_PRODUCT,
+                UnitType.UN,
+                new BigDecimal("10.000"),
+                new BigDecimal("5.000"),
+                new BigDecimal("18.50"),
+                new BigDecimal("24.90")
+        ));
+
+        // 3 g for R$ 10.00 -> unit cost 3.333333 (scale 6)
+        seedBratatouillePurchase(flour, new BigDecimal("3.000"), new BigDecimal("10.00"));
+
+        Recipe recipe = recipeRepository.save(Recipe.create(
+                "Normalization recipe",
+                cake,
+                new BigDecimal("3.000"),
+                List.of(new ItemQuantityData(flour, new BigDecimal("1.000")))
+        ));
+
+        ProductionCreateRequest request = new ProductionCreateRequest();
+        request.setRecipeId(recipe.getId());
+        request.setProducedQuantity(BigDecimal.ONE);
+
+        ProductionResponse response = productionService.create(request);
+
+        // required = 1.000 x 1 / 3.000 = 0.333333... -> forced to scale 3
+        assertEquals(new BigDecimal("0.333"), response.getItems().get(0).getConsumedQuantity());
+        // item total = 3.333333 x 0.333 = 1.109999889 -> normalized to scale 2
+        assertEquals(new BigDecimal("1.11"), response.getItems().get(0).getTotalCost());
+        assertEquals(2, response.getItems().get(0).getTotalCost().scale());
+        assertEquals(new BigDecimal("1.11"), response.getTotalCost());
+        assertEquals(2, response.getTotalCost().scale());
+    }
+
+    private void seedBratatouillePurchase(Item item, BigDecimal quantity, BigDecimal totalValue) {
+        PurchaseCreateRequest request = new PurchaseCreateRequest();
+        request.setPayerType(PurchaseCreateRequest.PayerTypeEnum.BRATATOUILLE);
+        request.setPurchaseDate(LocalDate.of(2026, 8, 4));
+        request.setSupplier("Normalization seed supplier");
+
+        PurchaseItemRequest purchaseItem = new PurchaseItemRequest();
+        purchaseItem.setItemId(item.getId());
+        purchaseItem.setQuantity(quantity);
+        purchaseItem.setUnit(PurchaseItemRequest.UnitEnum.G);
+        purchaseItem.setTotalValue(totalValue);
+        request.setItems(List.of(purchaseItem));
+
+        purchaseService.create(request);
     }
 
     private void seedPartnerPurchase(Partner payer, Item item, BigDecimal quantity, BigDecimal totalValue) {

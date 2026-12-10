@@ -1,5 +1,7 @@
 package br.com.bratatouille.management.production.service;
 
+import br.com.bratatouille.management.common.util.MoneyUtils;
+import br.com.bratatouille.management.financialClosing.service.FinancialClosingValidationService;
 import br.com.bratatouille.management.generated.model.ProductionCreateRequest;
 import br.com.bratatouille.management.generated.model.ProductionResponse;
 import br.com.bratatouille.management.production.domain.ProductionItemData;
@@ -32,6 +34,7 @@ public class ProductionService {
     private final CostService costService;
     private final StockRepository stockRepository;
     private final StockService stockService;
+    private final FinancialClosingValidationService closingValidationService;
 
     public ProductionService(
             ProductionRepository productionRepository,
@@ -39,7 +42,8 @@ public class ProductionService {
             ProductionMapper productionMapper,
             CostService costService,
             StockRepository stockRepository,
-            StockService stockService
+            StockService stockService,
+            FinancialClosingValidationService closingValidationService
     ) {
         this.productionRepository = productionRepository;
         this.recipeRepository = recipeRepository;
@@ -47,11 +51,15 @@ public class ProductionService {
         this.costService = costService;
         this.stockRepository = stockRepository;
         this.stockService = stockService;
+        this.closingValidationService = closingValidationService;
     }
 
     @Transactional
     public ProductionResponse create(ProductionCreateRequest request) {
         validate(request);
+
+        LocalDate productionDate = LocalDate.now();
+        closingValidationService.validateNotClosed(productionDate);
 
         Recipe recipe = recipeRepository.findById(request.getRecipeId())
                 .orElseThrow(() -> new NoSuchElementException("Recipe not found"));
@@ -70,7 +78,7 @@ public class ProductionService {
 
         Production production = Production.create(
                 recipe,
-                LocalDate.now(),
+                productionDate,
                 producedQuantity,
                 totalCost,
                 itemsData
@@ -146,6 +154,12 @@ public class ProductionService {
                     : item.getQuantity().multiply(producedQuantity)
                         .divide(recipe.getYieldQuantity(), 6, RoundingMode.HALF_UP);
 
+            if (required != null) {
+                // Calculated quantities live in scale-3 columns; force the scale
+                // here instead of letting the database round on write.
+                required = required.setScale(3, RoundingMode.HALF_UP);
+            }
+
             BigDecimal actual = supplied.get(item.getItem().getId());
             if (packaging) {
                 if (actual == null) {
@@ -171,7 +185,7 @@ public class ProductionService {
     private ProductionItemData buildProductionItemData(RecipeItem recipeItem, BigDecimal consumedQuantity) {
         validateStock(recipeItem, consumedQuantity);
         BigDecimal unitCost = costService.findUnitCostOrZero(recipeItem.getItem());
-        BigDecimal totalCost = unitCost.multiply(consumedQuantity);
+        BigDecimal totalCost = MoneyUtils.normalize(unitCost.multiply(consumedQuantity));
         return new ProductionItemData(
                 recipeItem.getItem(), consumedQuantity, consumedQuantity,
                 BigDecimal.ZERO, BigDecimal.ONE, unitCost, totalCost

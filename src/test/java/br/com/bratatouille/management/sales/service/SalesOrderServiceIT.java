@@ -1,5 +1,7 @@
 package br.com.bratatouille.management.sales.service;
 
+import br.com.bratatouille.management.financialClosing.entity.FinancialClosing;
+import br.com.bratatouille.management.financialClosing.repository.FinancialClosingRepository;
 import br.com.bratatouille.management.generated.model.SalesOrderApprovalResponse;
 import br.com.bratatouille.management.generated.model.SalesOrderCreateRequest;
 import br.com.bratatouille.management.generated.model.SalesOrderCustomerAddress;
@@ -35,6 +37,7 @@ import java.util.NoSuchElementException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
@@ -62,6 +65,9 @@ class SalesOrderServiceIT {
 
     @Autowired
     private RecipeRepository recipeRepository;
+
+    @Autowired
+    private FinancialClosingRepository financialClosingRepository;
 
     @Test
     void createSalesOrderDecreasesSellableStockAndCalculatesProfit() {
@@ -106,6 +112,39 @@ class SalesOrderServiceIT {
 
         assertEquals(initialSalesOrderCount + 1, salesOrderRepository.count());
         assertEquals(pizza.getId(), response.getItems().get(0).getItemId());
+    }
+
+    @Test
+    void createSalesOrderRejectsSaleDateInsideClosedPeriod() {
+        long initialSalesOrderCount = salesOrderRepository.count();
+
+        financialClosingRepository.save(new FinancialClosing(
+                LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 31), "{}"));
+
+        Item pizza = itemRepository.save(new Item(
+                "Closed period pizza",
+                ItemType.FINISHED_PRODUCT,
+                UnitType.UN,
+                new BigDecimal("10.000"),
+                new BigDecimal("5.000"),
+                new BigDecimal("18.50"),
+                new BigDecimal("24.90")
+        ));
+
+        SalesOrderCreateRequest request = new SalesOrderCreateRequest();
+        request.setSaleDate(LocalDate.of(2026, 8, 15));
+        request.setCustomerName("Walk-in customer");
+
+        SalesOrderItemRequest itemRequest = new SalesOrderItemRequest();
+        itemRequest.setItemId(pizza.getId());
+        itemRequest.setQuantity(new BigDecimal("1"));
+        request.setItems(List.of(itemRequest));
+
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class, () -> salesOrderService.create(request));
+
+        assertEquals("Cannot modify data from a closed period", exception.getMessage());
+        assertEquals(initialSalesOrderCount, salesOrderRepository.count());
     }
 
     @Test

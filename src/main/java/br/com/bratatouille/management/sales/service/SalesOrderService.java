@@ -8,6 +8,7 @@ import br.com.bratatouille.management.generated.model.SalesOrderCreateRequest;
 import br.com.bratatouille.management.generated.model.SalesOrderProductionNeedResponse;
 import br.com.bratatouille.management.generated.model.SalesOrderItemRequest;
 import br.com.bratatouille.management.generated.model.SalesOrderResponse;
+import br.com.bratatouille.management.financialClosing.service.FinancialClosingValidationService;
 import br.com.bratatouille.management.item.entity.Item;
 import br.com.bratatouille.management.item.repository.ItemRepository;
 import br.com.bratatouille.management.sales.domain.SalesOrderItemData;
@@ -43,6 +44,7 @@ public class SalesOrderService {
     private final StockService stockService;
     private final RecipeRepository recipeRepository;
     private final ProductionSimulationService productionSimulationService;
+    private final FinancialClosingValidationService closingValidationService;
 
     public SalesOrderService(
             SalesOrderRepository salesOrderRepository,
@@ -52,7 +54,8 @@ public class SalesOrderService {
             SellableStockService sellableStockService,
             StockService stockService,
             RecipeRepository recipeRepository,
-            ProductionSimulationService productionSimulationService
+            ProductionSimulationService productionSimulationService,
+            FinancialClosingValidationService closingValidationService
     ) {
         this.salesOrderRepository = salesOrderRepository;
         this.salesOrderMapper = salesOrderMapper;
@@ -62,11 +65,14 @@ public class SalesOrderService {
         this.stockService = stockService;
         this.recipeRepository = recipeRepository;
         this.productionSimulationService = productionSimulationService;
+        this.closingValidationService = closingValidationService;
     }
 
     @Transactional
     public SalesOrderResponse create(SalesOrderCreateRequest request) {
         validate(request);
+
+        closingValidationService.validateNotClosed(request.getSaleDate());
 
         SalesCustomerType customerType = toCustomerType(request.getCustomerType());
 

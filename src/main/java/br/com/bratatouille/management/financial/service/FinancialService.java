@@ -20,6 +20,7 @@ import br.com.bratatouille.management.operationalCost.repository.OperationalCost
 import br.com.bratatouille.management.partner.entity.Partner;
 import br.com.bratatouille.management.partner.repository.PartnerRepository;
 import br.com.bratatouille.management.purchase.entity.Purchase;
+import br.com.bratatouille.management.purchase.entity.PurchasePayerType;
 import br.com.bratatouille.management.purchase.entity.PurchaseSplit;
 import br.com.bratatouille.management.production.repository.ProductionRepository;
 import br.com.bratatouille.management.purchase.repository.PurchaseRepository;
@@ -141,6 +142,18 @@ public class FinancialService {
             Map<Long, PartnerBalanceAccumulator> accumulators,
             Purchase purchase
     ) {
+        // Company cash rule (Thiago, 2026-12-09): a purchase paid by
+        // Bratatouille itself comes out of the company cash only. It never
+        // generates partner debit/credit and never enters the settlement —
+        // by design, not as an error. Splits sent in the payload are ignored
+        // for balances (the company rule wins); the spend still counts in
+        // totalPurchases/totalSpent, which are computed from all purchases.
+        // This is also what scopes the settlement calculator's net-zero
+        // assertion to partner-related balances only.
+        if (purchase.getPayerType() == PurchasePayerType.BRATATOUILLE) {
+            return;
+        }
+
         if (purchase.getPaidBy() != null) {
             getOrCreateAccumulator(accumulators, purchase.getPaidBy())
                     .addCredit(purchase.getTotalAmount());
@@ -270,6 +283,12 @@ public class FinancialService {
         );
 
         purchases.forEach(purchase -> {
+            // Company cash rule (Thiago, 2026-12-09): same as in
+            // applyPurchaseToBalances — a Bratatouille-paid purchase moves no
+            // partner's paid/owed totals; payload splits are ignored here too.
+            if (purchase.getPayerType() == PurchasePayerType.BRATATOUILLE) {
+                return;
+            }
             if (purchase.getPaidBy() != null) {
                 getOrCreateSummaryAccumulator(accumulators, purchase.getPaidBy())
                         .addPaid(purchase.getTotalAmount());
