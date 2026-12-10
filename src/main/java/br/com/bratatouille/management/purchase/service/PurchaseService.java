@@ -194,12 +194,24 @@ public class PurchaseService {
             if (itemRepository.existsByNameIgnoreCase(newItem.getName())) {
                 throw new IllegalArgumentException("item name already exists");
             }
+            // Same decided rule as ItemService.create (Thiago, 2026-12-09):
+            // an item born through a purchase must be born with its prices —
+            // a price-less item silently behaves as R$ 0 and breaks
+            // simulation, production and sale calculations.
+            if (newItem.getPricePf() == null) {
+                throw new IllegalArgumentException("pricePf is required");
+            }
+            if (newItem.getPricePj() == null) {
+                throw new IllegalArgumentException("pricePj is required");
+            }
             item = itemRepository.save(new Item(
                     newItem.getName(),
                     ItemType.valueOf(newItem.getType().name()),
                     UnitType.valueOf(newItem.getBaseUnit().name()),
                     newItem.getLowStockThreshold(),
-                    newItem.getCriticalStockThreshold()
+                    newItem.getCriticalStockThreshold(),
+                    newItem.getPricePf(),
+                    newItem.getPricePj()
             ));
         } else {
             throw new IllegalArgumentException("itemId or newItem is required");
