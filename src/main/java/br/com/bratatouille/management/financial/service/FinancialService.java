@@ -18,6 +18,7 @@ import br.com.bratatouille.management.operationalCost.entity.OperationalCost;
 import br.com.bratatouille.management.operationalCost.entity.OperationalCostSplit;
 import br.com.bratatouille.management.operationalCost.repository.OperationalCostRepository;
 import br.com.bratatouille.management.partner.entity.Partner;
+import br.com.bratatouille.management.partner.repository.PartnerRepository;
 import br.com.bratatouille.management.purchase.entity.Purchase;
 import br.com.bratatouille.management.purchase.entity.PurchaseSplit;
 import br.com.bratatouille.management.production.repository.ProductionRepository;
@@ -37,6 +38,7 @@ public class FinancialService {
     private final OperationalCostRepository operationalCostRepository;
     private final PurchaseRepository purchaseRepository;
     private final ProductionRepository productionRepository;
+    private final PartnerRepository partnerRepository;
     private final FinancialMapper financialMapper;
     private final FinancialSettlementCalculator settlementCalculator;
 
@@ -44,12 +46,14 @@ public class FinancialService {
             PurchaseRepository purchaseRepository,
             OperationalCostRepository operationalCostRepository,
             ProductionRepository productionRepository,
+            PartnerRepository partnerRepository,
             FinancialMapper financialMapper,
             FinancialSettlementCalculator settlementCalculator
     ) {
         this.purchaseRepository = purchaseRepository;
         this.operationalCostRepository = operationalCostRepository;
         this.productionRepository = productionRepository;
+        this.partnerRepository = partnerRepository;
         this.financialMapper = financialMapper;
         this.settlementCalculator = settlementCalculator;
     }
@@ -112,6 +116,13 @@ public class FinancialService {
     ) {
         Map<Long, PartnerBalanceAccumulator> accumulators = new HashMap<>();
 
+        // Every active partner shows in the balance view, even with no
+        // movements in the period (balance 0.00). The Pix settlement
+        // calculator ignores zero balances, so this does not change it.
+        partnerRepository.findByActiveTrue().forEach(partner ->
+                getOrCreateAccumulator(accumulators, partner)
+        );
+
         purchases.forEach(purchase ->
                 applyPurchaseToBalances(accumulators, purchase)
         );
@@ -123,7 +134,6 @@ public class FinancialService {
         return accumulators.values()
                 .stream()
                 .map(PartnerBalanceAccumulator::toBalance)
-                .filter(this::isNotZero)
                 .toList();
     }
 
@@ -177,10 +187,6 @@ public class FinancialService {
                 partner.getId(),
                 ignored -> new PartnerBalanceAccumulator(partner)
         );
-    }
-
-    private boolean isNotZero(PartnerBalance balance) {
-        return !MoneyUtils.equals(balance.amount(), BigDecimal.ZERO);
     }
 
     private void validatePeriod(LocalDate startDate, LocalDate endDate) {
@@ -258,6 +264,10 @@ public class FinancialService {
             List<OperationalCost> operationalCosts
     ) {
         Map<Long, PartnerFinancialSummaryAccumulator> accumulators = new HashMap<>();
+
+        partnerRepository.findByActiveTrue().forEach(partner ->
+                getOrCreateSummaryAccumulator(accumulators, partner)
+        );
 
         purchases.forEach(purchase -> {
             if (purchase.getPaidBy() != null) {

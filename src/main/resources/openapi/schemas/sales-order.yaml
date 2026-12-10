@@ -105,6 +105,12 @@ SalesOrderItemResponse:
       type: boolean
     quantity:
       type: number
+    fulfilledQuantity:
+      type: number
+      description: Quantity decremented from the real stock when the order was approved.
+    missingQuantity:
+      type: number
+      description: Quantity that the real stock could not cover on approval and must be produced.
     unitPrice:
       type: number
     unitPricePf:
@@ -170,6 +176,16 @@ SalesOrderResponse:
     paidAt:
       type: string
       format: date-time
+    fulfillmentStatus:
+      type: string
+      enum:
+        - PENDING_APPROVAL
+        - FULFILLED
+        - PENDING_PRODUCTION
+      description: Approval/fulfillment state. Orders are created against the sellable (fake) stock as PENDING_APPROVAL; on approval the real stock is decremented (FULFILLED) or the uncovered quantity becomes a production need (PENDING_PRODUCTION).
+    approvedAt:
+      type: string
+      format: date-time
     totalAmount:
       type: number
     totalCost:
@@ -183,3 +199,45 @@ SalesOrderResponse:
     createdAt:
       type: string
       format: date-time
+
+SalesOrderProductionNeedResponse:
+  type: object
+  description: Production demand generated when an approved order cannot be fully covered by the real stock. Missing inputs come from the production simulation for the item's recipe.
+  properties:
+    itemId:
+      type: integer
+      format: int64
+    itemName:
+      type: string
+    missingQuantity:
+      type: number
+      description: Finished units that must be produced.
+    recipeId:
+      type: integer
+      format: int64
+      nullable: true
+    recipeName:
+      type: string
+      nullable: true
+    estimatedProductionCost:
+      type: number
+      nullable: true
+    planningNote:
+      type: string
+      nullable: true
+      description: Why the input plan is incomplete (for example, no active recipe for the item or unknown recipe yield).
+    missingInputs:
+      type: array
+      items:
+        $ref: './production-simulation.yaml#/ProductionSimulationItemResponse'
+
+SalesOrderApprovalResponse:
+  type: object
+  description: Result of approving a sales order - the updated order plus one production need per item the real stock could not fully cover.
+  properties:
+    salesOrder:
+      $ref: '#/SalesOrderResponse'
+    productionNeeds:
+      type: array
+      items:
+        $ref: '#/SalesOrderProductionNeedResponse'

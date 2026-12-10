@@ -53,3 +53,24 @@ salesOrderById:
           application/json:
             schema:
               $ref: '../schemas/sales-order.yaml#/SalesOrderResponse'
+salesOrderApprove:
+  patch:
+    tags:
+      - SalesOrders
+    operationId: approveSalesOrder
+    summary: Approve sales order
+    description: Approves an order created against the sellable (fake) stock. The real stock is decremented by what is available per item; any uncovered quantity is recorded on the order and returned as a production need with the missing inputs computed by the production simulation.
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    responses:
+      '200':
+        description: Sales order approved
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/sales-order.yaml#/SalesOrderApprovalResponse'

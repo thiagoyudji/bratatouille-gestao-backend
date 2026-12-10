@@ -63,6 +63,13 @@ public class StockService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public BigDecimal findAvailableQuantity(Item item) {
+        return stockRepository.findByItemId(item.getId())
+                .map(Stock::getQuantity)
+                .orElse(BigDecimal.ZERO);
+    }
+
     @Transactional
     public void addFromPurchase(Item item, BigDecimal quantity, Long purchaseId) {
         Stock stock = getOrCreateWithLock(item);

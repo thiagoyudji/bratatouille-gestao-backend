@@ -1,19 +1,26 @@
 package br.com.bratatouille.management.sales.service;
 
+import br.com.bratatouille.management.generated.model.SalesOrderApprovalResponse;
 import br.com.bratatouille.management.generated.model.SalesOrderCreateRequest;
 import br.com.bratatouille.management.generated.model.SalesOrderCustomerAddress;
 import br.com.bratatouille.management.generated.model.SalesOrderCustomerType;
 import br.com.bratatouille.management.generated.model.SalesOrderItemRequest;
+import br.com.bratatouille.management.generated.model.SalesOrderProductionNeedResponse;
 import br.com.bratatouille.management.generated.model.SalesOrderResponse;
 import br.com.bratatouille.management.generated.model.SellableStockUpsertRequest;
 import br.com.bratatouille.management.item.entity.Item;
 import br.com.bratatouille.management.item.entity.ItemType;
 import br.com.bratatouille.management.item.entity.UnitType;
 import br.com.bratatouille.management.item.repository.ItemRepository;
+import br.com.bratatouille.management.recipe.domain.ItemQuantityData;
+import br.com.bratatouille.management.recipe.entity.Recipe;
+import br.com.bratatouille.management.recipe.repository.RecipeRepository;
 import br.com.bratatouille.management.sales.repository.SalesOrderRepository;
 import br.com.bratatouille.management.sellableStock.entity.SellableStock;
 import br.com.bratatouille.management.sellableStock.repository.SellableStockRepository;
 import br.com.bratatouille.management.sellableStock.service.SellableStockService;
+import br.com.bratatouille.management.stock.entity.Stock;
+import br.com.bratatouille.management.stock.repository.StockRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -49,6 +56,12 @@ class SalesOrderServiceIT {
 
     @Autowired
     private SalesOrderRepository salesOrderRepository;
+
+    @Autowired
+    private StockRepository stockRepository;
+
+    @Autowired
+    private RecipeRepository recipeRepository;
 
     @Test
     void createSalesOrderDecreasesSellableStockAndCalculatesProfit() {
@@ -173,6 +186,33 @@ class SalesOrderServiceIT {
     }
 
     @Test
+    void createSalesOrderRejectsItemWithoutPrices() {
+        // Decided rule (Thiago, 2026-12-09, final): price is required at item
+        // registration; price-less items can still exist via internal flows
+        // (purchase new-item, recipe output auto-create), and the sale flow
+        // must reject them — a price-less sale would silently total R$ 0.
+        long initialSalesOrderCount = salesOrderRepository.count();
+
+        Item draft = itemRepository.save(new Item(
+                "Internal Item Without Prices",
+                ItemType.FINISHED_PRODUCT,
+                UnitType.UN,
+                new BigDecimal("10.000"),
+                new BigDecimal("5.000"),
+                null,
+                null
+        ));
+
+        IllegalArgumentException exception = org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> salesOrderService.create(orderRequest(draft.getId(), "1"))
+        );
+
+        assertEquals("item prices are required for sales", exception.getMessage());
+        assertEquals(initialSalesOrderCount, salesOrderRepository.count());
+    }
+
+    @Test
     void createSalesOrderKeepsPartialDeliveryAddressSnapshot() {
         Item pizza = itemRepository.save(new Item(
                 "Pizza Margherita",
@@ -255,6 +295,158 @@ class SalesOrderServiceIT {
 
         assertEquals(initialSalesOrderCount, salesOrderRepository.count());
         assertTrue(sellableStockRepository.findByItemId(burger.getId()).isEmpty());
+    }
+
+    @Test
+    void createSalesOrderStartsAsPendingApproval() {
+        Item pizza = saveFinishedItem("Pizza Pending Approval");
+        upsertSellableStock(pizza.getId());
+
+        SalesOrderResponse response = salesOrderService.create(orderRequest(pizza.getId(), "2"));
+
+        assertEquals(SalesOrderResponse.FulfillmentStatusEnum.PENDING_APPROVAL, response.getFulfillmentStatus());
+        assertEquals(null, response.getApprovedAt());
+        assertEquals(0, BigDecimal.ZERO.compareTo(response.getItems().get(0).getFulfilledQuantity()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(response.getItems().get(0).getMissingQuantity()));
+    }
+
+    @Test
+    void approveSalesOrderDecrementsRealStockWhenFullyAvailable() {
+        Item pizza = saveFinishedItem("Pizza Full Stock");
+        upsertSellableStock(pizza.getId());
+        stockRepository.save(new Stock(pizza, new BigDecimal("10.000")));
+
+        SalesOrderResponse created = salesOrderService.create(orderRequest(pizza.getId(), "4"));
+
+        SalesOrderApprovalResponse approval = salesOrderService.approve(created.getId());
+
+        assertEquals(SalesOrderResponse.FulfillmentStatusEnum.FULFILLED, approval.getSalesOrder().getFulfillmentStatus());
+        assertNotNull(approval.getSalesOrder().getApprovedAt());
+        assertTrue(approval.getProductionNeeds().isEmpty());
+        assertEquals(0, new BigDecimal("4").compareTo(approval.getSalesOrder().getItems().get(0).getFulfilledQuantity()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(approval.getSalesOrder().getItems().get(0).getMissingQuantity()));
+        assertEquals(0, new BigDecimal("6.000").compareTo(
+                stockRepository.findByItemId(pizza.getId()).orElseThrow().getQuantity()));
+    }
+
+    @Test
+    void approveSalesOrderWithPartialStockGeneratesProductionNeedWithMissingInputs() {
+        Item flour = itemRepository.save(new Item(
+                "Flour For Tapenade",
+                ItemType.INGREDIENT,
+                UnitType.G,
+                new BigDecimal("10.000"),
+                new BigDecimal("5.000"),
+                new BigDecimal("18.50"),
+                new BigDecimal("24.90")
+        ));
+        stockRepository.save(new Stock(flour, new BigDecimal("15.000")));
+
+        Item tapenade = saveFinishedItem("Tapenade Partial Stock");
+        upsertSellableStock(tapenade.getId());
+        stockRepository.save(new Stock(tapenade, new BigDecimal("3.000")));
+
+        // Batch yields 10 pots and consumes 100 g of flour: 10 g per pot.
+        recipeRepository.save(Recipe.create(
+                "Tapenade recipe",
+                tapenade,
+                new BigDecimal("10"),
+                List.of(new ItemQuantityData(flour, new BigDecimal("100.000")))
+        ));
+
+        SalesOrderResponse created = salesOrderService.create(orderRequest(tapenade.getId(), "5"));
+
+        SalesOrderApprovalResponse approval = salesOrderService.approve(created.getId());
+
+        assertEquals(SalesOrderResponse.FulfillmentStatusEnum.PENDING_PRODUCTION,
+                approval.getSalesOrder().getFulfillmentStatus());
+        assertEquals(0, new BigDecimal("3").compareTo(approval.getSalesOrder().getItems().get(0).getFulfilledQuantity()));
+        assertEquals(0, new BigDecimal("2").compareTo(approval.getSalesOrder().getItems().get(0).getMissingQuantity()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(
+                stockRepository.findByItemId(tapenade.getId()).orElseThrow().getQuantity()));
+
+        assertEquals(1, approval.getProductionNeeds().size());
+        SalesOrderProductionNeedResponse need = approval.getProductionNeeds().get(0);
+        assertEquals(tapenade.getId(), need.getItemId());
+        assertEquals(0, new BigDecimal("2").compareTo(need.getMissingQuantity()));
+        assertNotNull(need.getRecipeId());
+
+        // 2 missing pots need 20 g of flour; only 15 g in stock -> 5 g missing.
+        assertEquals(1, need.getMissingInputs().size());
+        assertEquals(flour.getId(), need.getMissingInputs().get(0).getItemId());
+        assertEquals(0, new BigDecimal("5.000").compareTo(need.getMissingInputs().get(0).getMissingQuantity()));
+    }
+
+    @Test
+    void approveSalesOrderWithoutRealStockRecordsFullMissingQuantity() {
+        Item pizza = saveFinishedItem("Pizza No Stock");
+        upsertSellableStock(pizza.getId());
+
+        SalesOrderResponse created = salesOrderService.create(orderRequest(pizza.getId(), "3"));
+
+        SalesOrderApprovalResponse approval = salesOrderService.approve(created.getId());
+
+        assertEquals(SalesOrderResponse.FulfillmentStatusEnum.PENDING_PRODUCTION,
+                approval.getSalesOrder().getFulfillmentStatus());
+        assertEquals(0, BigDecimal.ZERO.compareTo(approval.getSalesOrder().getItems().get(0).getFulfilledQuantity()));
+        assertEquals(0, new BigDecimal("3").compareTo(approval.getSalesOrder().getItems().get(0).getMissingQuantity()));
+
+        assertEquals(1, approval.getProductionNeeds().size());
+        SalesOrderProductionNeedResponse need = approval.getProductionNeeds().get(0);
+        assertEquals(0, new BigDecimal("3").compareTo(need.getMissingQuantity()));
+        assertEquals(null, need.getRecipeId());
+        assertTrue(need.getMissingInputs().isEmpty());
+        assertNotNull(need.getPlanningNote());
+    }
+
+    @Test
+    void approveSalesOrderTwiceRejectsAndDoesNotDecrementTwice() {
+        Item pizza = saveFinishedItem("Pizza Double Approval");
+        upsertSellableStock(pizza.getId());
+        stockRepository.save(new Stock(pizza, new BigDecimal("10.000")));
+
+        SalesOrderResponse created = salesOrderService.create(orderRequest(pizza.getId(), "2"));
+
+        salesOrderService.approve(created.getId());
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> salesOrderService.approve(created.getId()));
+        assertEquals(0, new BigDecimal("8.000").compareTo(
+                stockRepository.findByItemId(pizza.getId()).orElseThrow().getQuantity()));
+    }
+
+    private Item saveFinishedItem(String name) {
+        return itemRepository.save(new Item(
+                name,
+                ItemType.FINISHED_PRODUCT,
+                UnitType.UN,
+                new BigDecimal("10.000"),
+                new BigDecimal("5.000"),
+                new BigDecimal("18.50"),
+                new BigDecimal("24.90")
+        ));
+    }
+
+    private void upsertSellableStock(Long itemId) {
+        SellableStockUpsertRequest sellableStockRequest = new SellableStockUpsertRequest();
+        sellableStockRequest.setInfinite(true);
+        sellableStockRequest.setActive(true);
+        sellableStockService.upsert(itemId, sellableStockRequest);
+    }
+
+    private SalesOrderCreateRequest orderRequest(Long itemId, String quantity) {
+        SalesOrderCreateRequest request = new SalesOrderCreateRequest();
+        request.setSaleDate(LocalDate.of(2026, 8, 6));
+        request.setCustomerName("Approval customer");
+        request.setItems(List.of(orderItem(itemId, quantity)));
+        return request;
+    }
+
+    private SalesOrderItemRequest orderItem(Long itemId, String quantity) {
+        SalesOrderItemRequest itemRequest = new SalesOrderItemRequest();
+        itemRequest.setItemId(itemId);
+        itemRequest.setQuantity(new BigDecimal(quantity));
+        return itemRequest;
     }
 
     private SalesOrderItemRequest orderItem(Long itemId) {

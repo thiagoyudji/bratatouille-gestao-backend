@@ -26,12 +26,29 @@ public class ItemService {
     }
 
     public ItemResponse create(CreateItemRequest request) {
+        // Decided rule (Thiago, 2026-12-09): price is required at item
+        // registration — a price-less item silently behaves as R$ 0 and breaks
+        // simulation, production and sale calculations. The only legitimate
+        // zero in the system is cost-side (ZeroCostEntryReason.DONATION), not
+        // an item price. Internal item births keep their own flows (purchase
+        // new-item, recipe output auto-create); the sale flow also rejects
+        // price-less items as a backstop.
+        if (request.getPricePf() == null) {
+            throw new IllegalArgumentException("pricePf is required");
+        }
+
+        if (request.getPricePj() == null) {
+            throw new IllegalArgumentException("pricePj is required");
+        }
+
         Item item = new Item(
                 request.getName(),
                 ItemType.valueOf(request.getType().name()),
                 UnitType.valueOf(request.getBaseUnit().name()),
                 request.getLowStockThreshold(),
-                request.getCriticalStockThreshold()
+                request.getCriticalStockThreshold(),
+                request.getPricePf(),
+                request.getPricePj()
         );
 
         Item saved = itemRepository.save(item);

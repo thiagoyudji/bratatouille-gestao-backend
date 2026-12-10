@@ -119,7 +119,11 @@ public class DashboardService {
         response.setLowStockAlerts(countAlerts(stockAlerts, StockAlertResponse.StatusEnum.LOW));
         response.setNearZeroStockAlerts(countAlerts(stockAlerts, StockAlertResponse.StatusEnum.NEAR_ZERO));
 
-        response.setOpenPartnerBalances((long) financialService.getBalances().size());
+        response.setOpenPartnerBalances(financialService.getBalances()
+                .stream()
+                .filter(balance -> balance.getBalance() != null
+                        && balance.getBalance().compareTo(BigDecimal.ZERO) != 0)
+                .count());
 
         return response;
     }

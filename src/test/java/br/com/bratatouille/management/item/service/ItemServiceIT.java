@@ -75,6 +75,9 @@ class ItemServiceIT {
 
     @Test
     void createRejectsMissingPrices() {
+        // Decided rule (Thiago, 2026-12-09, final): price is required at item
+        // registration; a price-less item silently behaves as R$ 0 and breaks
+        // simulation, production and sale calculations.
         long initialCount = itemRepository.count();
 
         CreateItemRequest request = new CreateItemRequest();

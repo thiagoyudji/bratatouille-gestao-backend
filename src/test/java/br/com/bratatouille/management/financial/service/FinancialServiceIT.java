@@ -178,6 +178,87 @@ class FinancialServiceIT {
     }
 
     @Test
+    void getBalancesIncludesActivePartnerWithoutMovementsAtZero() {
+        // PurchaseService only accepts a payer partner associated with an
+        // active ADMIN dashboard user, so the payer needs the association.
+        AuthUser payerAdmin = authUserRepository.save(
+                new AuthUser("balance-payer-admin", "hash", UserRole.ADMIN));
+        Partner payer = new Partner(
+                "Balance Payer",
+                true,
+                new BigDecimal("0.00"),
+                LocalDateTime.of(2026, 8, 4, 10, 0),
+                Set.of(PartnerRole.ADMIN)
+        );
+        payer.associateAuthUser(payerAdmin);
+        final Partner savedPayer = partnerRepository.save(payer);
+        // Split partners are validated by PurchaseService too.
+        AuthUser splitAdmin = authUserRepository.save(
+                new AuthUser("balance-split-admin", "hash", UserRole.ADMIN));
+        Partner splitPartnerEntity = new Partner(
+                "Balance Split Partner",
+                true,
+                new BigDecimal("0.00"),
+                LocalDateTime.of(2026, 8, 4, 10, 0),
+                Set.of(PartnerRole.ADMIN)
+        );
+        splitPartnerEntity.associateAuthUser(splitAdmin);
+        final Partner splitPartner = partnerRepository.save(splitPartnerEntity);
+        Partner idlePartner = savePartner("Balance Idle Partner");
+        Item flour = saveItem("Balance Flour");
+
+        // Payer pays 100.00; the split partner owes 100% of it.
+        PurchaseCreateRequest request = new PurchaseCreateRequest();
+        request.setPayerType(PurchaseCreateRequest.PayerTypeEnum.PARTNER);
+        request.setPaidByPartnerId(savedPayer.getId());
+        request.setPurchaseDate(LocalDate.of(2026, 8, 4));
+        request.setSupplier("Balance supplier");
+
+        PurchaseItemRequest purchaseItem = new PurchaseItemRequest();
+        purchaseItem.setItemId(flour.getId());
+        purchaseItem.setQuantity(new BigDecimal("3.000"));
+        purchaseItem.setUnit(PurchaseItemRequest.UnitEnum.G);
+        purchaseItem.setTotalValue(new BigDecimal("100.00"));
+        request.setItems(List.of(purchaseItem));
+
+        PurchaseSplitRequest split = new PurchaseSplitRequest();
+        split.setPartnerId(splitPartner.getId());
+        split.setPercentage(new BigDecimal("100.00"));
+        request.setSplits(List.of(split));
+
+        purchaseService.create(request);
+
+        var balances = financialService.getBalances();
+        var payerBalance = balances.stream().filter(b -> b.getPartnerId().equals(savedPayer.getId())).findFirst().orElseThrow();
+        var splitBalance = balances.stream().filter(b -> b.getPartnerId().equals(splitPartner.getId())).findFirst().orElseThrow();
+        var idleBalance = balances.stream().filter(b -> b.getPartnerId().equals(idlePartner.getId())).findFirst().orElseThrow();
+
+        assertEquals(new BigDecimal("100.00"), payerBalance.getBalance());
+        assertEquals(new BigDecimal("-100.00"), splitBalance.getBalance());
+        assertEquals(0, BigDecimal.ZERO.compareTo(idleBalance.getBalance()));
+
+        // Pix settlement is unaffected by zero balances: only the real debtor pays.
+        var settlement = financialService.getPixSettlement();
+        assertEquals(1, settlement.stream()
+                .filter(t -> t.getFromPartnerId().equals(splitPartner.getId())
+                        && t.getToPartnerId().equals(savedPayer.getId()))
+                .count());
+        assertEquals(0, settlement.stream()
+                .filter(t -> t.getFromPartnerId().equals(idlePartner.getId())
+                        || t.getToPartnerId().equals(idlePartner.getId()))
+                .count());
+
+        // The period summary also lists the idle partner, with zeroes.
+        FinancialSummaryResponse summary = financialService.getFinancialSummaryByPeriod(
+                LocalDate.of(2026, 1, 1), LocalDate.of(2027, 12, 31));
+        var idleSummary = summary.getPartners().stream()
+                .filter(p -> p.getPartnerId().equals(idlePartner.getId()))
+                .findFirst().orElseThrow();
+        assertEquals(0, BigDecimal.ZERO.compareTo(idleSummary.getTotalPaid()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(idleSummary.getTotalOwed()));
+    }
+
+    @Test
     void getCashFlowByPeriodRejectsInvalidPeriod() {
         LocalDate startDate = LocalDate.of(2026, 8, 31);
         LocalDate endDate = LocalDate.of(2026, 8, 1);

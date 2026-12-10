@@ -5,6 +5,8 @@ CreateItemRequest:
     - name
     - type
     - baseUnit
+    - pricePf
+    - pricePj
   example:
     name: Pão de queijo
     type: FINISHED_PRODUCT
