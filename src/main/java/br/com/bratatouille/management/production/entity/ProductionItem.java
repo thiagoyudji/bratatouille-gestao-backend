@@ -1,5 +1,6 @@
 package br.com.bratatouille.management.production.entity;
 
+import br.com.bratatouille.management.common.util.MoneyUtils;
 import br.com.bratatouille.management.item.entity.Item;
 import jakarta.persistence.*;
 
@@ -59,7 +60,7 @@ public class ProductionItem {
         this.lossQuantity = lossQuantity;
         this.yieldPercentage = yieldPercentage;
         this.unitCost = unitCost;
-        this.totalCost = totalCost;
+        this.totalCost = MoneyUtils.normalize(totalCost);
     }
 
     public static ProductionItem create(

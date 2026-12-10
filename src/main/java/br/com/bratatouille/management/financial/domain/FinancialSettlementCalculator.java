@@ -28,6 +28,24 @@ public class FinancialSettlementCalculator {
                 .sorted(Comparator.comparing(MutableBalance::amount).reversed())
                 .toList();
 
+        BigDecimal totalCredits = creditors.stream()
+                .map(MutableBalance::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalDebits = debtors.stream()
+                .map(MutableBalance::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        // Integrity assertion: the balances received here are partner-only by
+        // construction — company-paid (BRATATOUILLE) purchases never enter
+        // partner-balance accumulation (see FinancialService), so a divergence
+        // here is a data integrity error, not a legitimate case, and must
+        // fail loudly instead of settling partially in silence.
+        if (totalCredits.compareTo(totalDebits) != 0) {
+            throw new IllegalStateException(
+                    "Partner balances do not net to zero: total credits " + totalCredits.toPlainString()
+                            + " != total debits " + totalDebits.toPlainString());
+        }
+
         Queue<MutableBalance> creditorQueue = new LinkedList<>(creditors);
         Queue<MutableBalance> debtorQueue = new LinkedList<>(debtors);
 

@@ -259,6 +259,66 @@ class FinancialServiceIT {
     }
 
     @Test
+    void companyPaidPurchaseMovesNoPartnerBalanceButCountsInTotals() {
+        LocalDate startDate = LocalDate.of(2026, 9, 1);
+        LocalDate endDate = LocalDate.of(2026, 9, 30);
+
+        // PurchaseService validates payer and split partners: both need an
+        // associated active ADMIN dashboard user.
+        Partner partnerA = saveEligiblePartner("Company Rule Partner A", "company-rule-a-admin");
+        Partner partnerB = saveEligiblePartner("Company Rule Partner B", "company-rule-b-admin");
+        Item flour = saveItem("Company Rule Flour");
+
+        FinancialSummaryResponse before = financialService.getFinancialSummaryByPeriod(startDate, endDate);
+
+        // Company purchase: R$ 90.00 paid by Bratatouille itself. The payload
+        // carries a split naming partner A — the company cash rule (Thiago,
+        // 2026-12-09) ignores it for balances: company money never enters the
+        // partner settlement, by design.
+        seedCompanyPurchase(LocalDate.of(2026, 9, 10), partnerA, flour, new BigDecimal("90.00"));
+        // Partner purchase: B pays R$ 50.00, split 100% to A.
+        seedPartnerPurchaseSplittingTo(LocalDate.of(2026, 9, 11), partnerB, partnerA, flour, new BigDecimal("50.00"));
+
+        // Must not throw: with the company purchase excluded from balances,
+        // the settlement assertion (credits == debits) holds.
+        FinancialSummaryResponse after = financialService.getFinancialSummaryByPeriod(startDate, endDate);
+
+        // The company spend stays visible in the totals.
+        assertEquals(0, new BigDecimal("140.00").compareTo(
+                after.getTotalPurchases().subtract(before.getTotalPurchases())));
+        assertEquals(0, new BigDecimal("140.00").compareTo(
+                after.getTotalSpent().subtract(before.getTotalSpent())));
+
+        var summaryA = after.getPartners().stream()
+                .filter(p -> p.getPartnerId().equals(partnerA.getId()))
+                .findFirst().orElseThrow();
+        var summaryB = after.getPartners().stream()
+                .filter(p -> p.getPartnerId().equals(partnerB.getId()))
+                .findFirst().orElseThrow();
+
+        // A owes only the partner purchase's R$ 50.00 — the company purchase's
+        // split added no debit; B is creditor of exactly R$ 50.00.
+        assertEquals(new BigDecimal("50.00"), summaryA.getTotalOwed());
+        assertEquals(0, BigDecimal.ZERO.compareTo(summaryA.getTotalPaid()));
+        assertEquals(new BigDecimal("-50.00"), summaryA.getBalance());
+        assertEquals(new BigDecimal("50.00"), summaryB.getTotalPaid());
+        assertEquals(0, BigDecimal.ZERO.compareTo(summaryB.getTotalOwed()));
+        assertEquals(new BigDecimal("50.00"), summaryB.getBalance());
+
+        // Settlement between A and B contains only the partner purchase.
+        var transfers = after.getPixSettlement().stream()
+                .filter(t -> t.getFromPartnerId().equals(partnerA.getId())
+                        || t.getToPartnerId().equals(partnerA.getId())
+                        || t.getFromPartnerId().equals(partnerB.getId())
+                        || t.getToPartnerId().equals(partnerB.getId()))
+                .toList();
+        assertEquals(1, transfers.size());
+        assertEquals(partnerA.getId(), transfers.get(0).getFromPartnerId());
+        assertEquals(partnerB.getId(), transfers.get(0).getToPartnerId());
+        assertEquals(new BigDecimal("50.00"), transfers.get(0).getAmount());
+    }
+
+    @Test
     void getCashFlowByPeriodRejectsInvalidPeriod() {
         LocalDate startDate = LocalDate.of(2026, 8, 31);
         LocalDate endDate = LocalDate.of(2026, 8, 1);
@@ -326,6 +386,62 @@ class FinancialServiceIT {
 
         PurchaseSplitRequest split = new PurchaseSplitRequest();
         split.setPartnerId(paidBy.getId());
+        split.setPercentage(new BigDecimal("100.00"));
+        request.setSplits(List.of(split));
+
+        purchaseService.create(request);
+    }
+
+    private Partner saveEligiblePartner(String name, String username) {
+        AuthUser admin = authUserRepository.save(new AuthUser(username, "hash", UserRole.ADMIN));
+        Partner partner = new Partner(
+                name,
+                true,
+                new BigDecimal("0.00"),
+                LocalDateTime.of(2026, 8, 4, 10, 0),
+                Set.of(PartnerRole.ADMIN)
+        );
+        partner.associateAuthUser(admin);
+        return partnerRepository.save(partner);
+    }
+
+    private void seedCompanyPurchase(LocalDate purchaseDate, Partner splitPartner, Item item, BigDecimal totalValue) {
+        PurchaseCreateRequest request = new PurchaseCreateRequest();
+        request.setPayerType(PurchaseCreateRequest.PayerTypeEnum.BRATATOUILLE);
+        request.setPurchaseDate(purchaseDate);
+        request.setSupplier("Company rule supplier");
+
+        PurchaseItemRequest purchaseItem = new PurchaseItemRequest();
+        purchaseItem.setItemId(item.getId());
+        purchaseItem.setQuantity(new BigDecimal("3.000"));
+        purchaseItem.setUnit(PurchaseItemRequest.UnitEnum.G);
+        purchaseItem.setTotalValue(totalValue);
+        request.setItems(List.of(purchaseItem));
+
+        PurchaseSplitRequest split = new PurchaseSplitRequest();
+        split.setPartnerId(splitPartner.getId());
+        split.setPercentage(new BigDecimal("100.00"));
+        request.setSplits(List.of(split));
+
+        purchaseService.create(request);
+    }
+
+    private void seedPartnerPurchaseSplittingTo(LocalDate purchaseDate, Partner payer, Partner splitPartner, Item item, BigDecimal totalValue) {
+        PurchaseCreateRequest request = new PurchaseCreateRequest();
+        request.setPayerType(PurchaseCreateRequest.PayerTypeEnum.PARTNER);
+        request.setPaidByPartnerId(payer.getId());
+        request.setPurchaseDate(purchaseDate);
+        request.setSupplier("Company rule supplier");
+
+        PurchaseItemRequest purchaseItem = new PurchaseItemRequest();
+        purchaseItem.setItemId(item.getId());
+        purchaseItem.setQuantity(new BigDecimal("3.000"));
+        purchaseItem.setUnit(PurchaseItemRequest.UnitEnum.G);
+        purchaseItem.setTotalValue(totalValue);
+        request.setItems(List.of(purchaseItem));
+
+        PurchaseSplitRequest split = new PurchaseSplitRequest();
+        split.setPartnerId(splitPartner.getId());
         split.setPercentage(new BigDecimal("100.00"));
         request.setSplits(List.of(split));
 

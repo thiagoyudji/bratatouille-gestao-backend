@@ -1,5 +1,6 @@
 package br.com.bratatouille.management.production.entity;
 
+import br.com.bratatouille.management.common.util.MoneyUtils;
 import br.com.bratatouille.management.lot.entity.Lot;
 import br.com.bratatouille.management.production.domain.ProductionItemData;
 import br.com.bratatouille.management.recipe.entity.Recipe;
@@ -62,7 +63,7 @@ public class Production {
         this.recipe = recipe;
         this.productionDate = productionDate;
         this.producedQuantity = producedQuantity;
-        this.totalCost = totalCost;
+        this.totalCost = MoneyUtils.normalize(totalCost);
         this.unitCost = unitCost;
     }
 
@@ -77,13 +78,14 @@ public class Production {
             throw new IllegalArgumentException("production must have at least one item");
         }
 
-        BigDecimal unitCost = totalCost.divide(producedQuantity, 6, RoundingMode.HALF_UP);
+        BigDecimal normalizedTotalCost = MoneyUtils.normalize(totalCost);
+        BigDecimal unitCost = normalizedTotalCost.divide(producedQuantity, 6, RoundingMode.HALF_UP);
 
         Production production = new Production(
                 recipe,
                 productionDate,
                 producedQuantity,
-                totalCost,
+                normalizedTotalCost,
                 unitCost
         );
 

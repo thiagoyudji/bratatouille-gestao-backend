@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class FinancialSettlementCalculatorTest {
 
@@ -33,11 +34,44 @@ class FinancialSettlementCalculatorTest {
     }
 
     @Test
-    void calculateReturnsEmptyListWhenThereIsNoOppositeBalance() {
+    void calculateThrowsWhenBalancesDoNotNetToZero() {
+        var creditor = new PartnerBuilder().withId(1L).withName("Creditor").build();
+        var debtor = new PartnerBuilder().withId(2L).withName("Debtor").build();
+
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> calculator.calculate(
+                        List.of(
+                                new PartnerBalance(creditor, new BigDecimal("100.00")),
+                                new PartnerBalance(debtor, new BigDecimal("-60.00"))
+                        )
+                )
+        );
+
+        assertEquals(
+                "Partner balances do not net to zero: total credits 100.00 != total debits 60.00",
+                exception.getMessage()
+        );
+    }
+
+    @Test
+    void calculateThrowsWhenThereIsOnlyACreditor() {
         var creditor = new PartnerBuilder().withId(1L).withName("Creditor").build();
 
+        assertThrows(
+                IllegalStateException.class,
+                () -> calculator.calculate(
+                        List.of(new PartnerBalance(creditor, new BigDecimal("25.00")))
+                )
+        );
+    }
+
+    @Test
+    void calculateReturnsEmptyListWhenAllBalancesAreZero() {
+        var partner = new PartnerBuilder().withId(1L).withName("Settled").build();
+
         List<PixTransfer> transfers = calculator.calculate(
-                List.of(new PartnerBalance(creditor, new BigDecimal("25.00")))
+                List.of(new PartnerBalance(partner, new BigDecimal("0.00")))
         );
 
         assertEquals(List.of(), transfers);

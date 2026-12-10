@@ -8,6 +8,8 @@ import br.com.bratatouille.management.generated.model.PurchaseSplitRequest;
 import br.com.bratatouille.management.auth.entity.AuthUser;
 import br.com.bratatouille.management.auth.entity.UserRole;
 import br.com.bratatouille.management.auth.repository.AuthUserRepository;
+import br.com.bratatouille.management.financialClosing.entity.FinancialClosing;
+import br.com.bratatouille.management.financialClosing.repository.FinancialClosingRepository;
 import br.com.bratatouille.management.item.entity.Item;
 import br.com.bratatouille.management.item.entity.ItemType;
 import br.com.bratatouille.management.item.entity.UnitType;
@@ -38,6 +40,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -52,6 +55,9 @@ class PurchaseServiceIT {
 
     @Autowired
     private PurchaseRepository purchaseRepository;
+
+    @Autowired
+    private FinancialClosingRepository financialClosingRepository;
 
     @Autowired
     private PartnerRepository partnerRepository;
@@ -253,6 +259,42 @@ class PurchaseServiceIT {
         assertEquals(initialMovementCount, stockMovementRepository.count());
         assertTrue(stockRepository.findByItemId(flour.getId()).isEmpty());
         assertTrue(stockRepository.findByItemId(sugar.getId()).isEmpty());
+    }
+
+    @Test
+    void createPurchaseRejectsPurchaseDateInsideClosedPeriod() {
+        long initialPurchaseCount = purchaseRepository.count();
+
+        financialClosingRepository.save(new FinancialClosing(
+                LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 31), "{}"));
+
+        Item flour = itemRepository.save(new Item(
+                "Closed period flour",
+                ItemType.INGREDIENT,
+                UnitType.G,
+                new BigDecimal("10.000"),
+                new BigDecimal("5.000"),
+                new BigDecimal("18.50"),
+                new BigDecimal("24.90")
+        ));
+
+        PurchaseCreateRequest request = new PurchaseCreateRequest();
+        request.setPayerType(PurchaseCreateRequest.PayerTypeEnum.BRATATOUILLE);
+        request.setPurchaseDate(LocalDate.of(2026, 8, 15));
+        request.setSupplier("Closed period supplier");
+
+        PurchaseItemRequest purchaseItem = new PurchaseItemRequest();
+        purchaseItem.setItemId(flour.getId());
+        purchaseItem.setQuantity(new BigDecimal("1.000"));
+        purchaseItem.setUnit(PurchaseItemRequest.UnitEnum.G);
+        purchaseItem.setTotalValue(new BigDecimal("10.00"));
+        request.setItems(List.of(purchaseItem));
+
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class, () -> purchaseService.create(request));
+
+        assertEquals("Cannot modify data from a closed period", exception.getMessage());
+        assertEquals(initialPurchaseCount, purchaseRepository.count());
     }
 
     @Test
