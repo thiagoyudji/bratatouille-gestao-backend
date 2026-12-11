@@ -18,19 +18,11 @@ jobs:
         run: |
           ssh -o StrictHostKeyChecking=no $VPS_USER@$VPS_HOST 'bash -s' <<'REMOTE'
           set +e
-          echo "PS_A_INICIO"
-          docker ps -a --format "{{.Names}} | {{.Status}} | {{.Image}}" < /dev/null
-          echo "PS_A_FIM"
-          echo "ESTADO_BACKEND: $(docker inspect -f '{{.State.Status}} exitcode={{.State.ExitCode}} oom={{.State.OOMKilled}} iniciado={{.State.StartedAt}}' gestao-backend-1 < /dev/null)"
-          echo "FREE_INICIO"
-          free -m
-          echo "FREE_FIM"
-          echo "DF_INICIO"
-          df -h / /var/lib/docker 2>/dev/null
-          docker system df < /dev/null
-          echo "DF_FIM"
+          echo "IMAGE_TAG_ENV: $(grep -E '^IMAGE_TAG=' /opt/stacks/gestao/.env < /dev/null | cut -d= -f2)"
+          echo "IMAGEM_CONTAINER: $(docker inspect -f '{{.Config.Image}} | {{.Image}}' gestao-backend-1 < /dev/null)"
+          echo "HEALTH_LOCAL: $(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -H 'Host: api.bratatouille.com.br' http://127.0.0.1/health)"
           echo "LOGS_BACKEND_INICIO"
-          docker logs --tail=20 gestao-backend-1 2>&1 < /dev/null
+          docker logs --tail=25 gestao-backend-1 2>&1 < /dev/null
           echo "LOGS_BACKEND_FIM"
           echo "FIM_DIAG"
           REMOTE
