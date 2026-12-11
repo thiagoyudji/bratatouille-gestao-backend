@@ -19,10 +19,12 @@ jobs:
           ssh -o StrictHostKeyChecking=no $VPS_USER@$VPS_HOST 'bash -s' <<'REMOTE'
           set +e
           echo "PS_BACKEND: $(docker ps -a --filter name=gestao-backend-1 --format '{{.Status}}' < /dev/null)"
-          echo "ESTADO_BACKEND: $(docker inspect -f 'status={{.State.Status}} restarts={{.RestartCount}} exitcode={{.State.ExitCode}}' gestao-backend-1 < /dev/null)"
-          echo "HEALTH_HTTPS: $(curl -k -s -o /dev/null -w '%{http_code}' --max-time 15 -H 'Host: api.bratatouille.com.br' https://127.0.0.1/health)"
-          echo "ERROS_INICIO"
-          docker logs gestao-backend-1 2>&1 < /dev/null | grep -E "Could not resolve placeholder|APPLICATION FAILED TO START|Started [A-Za-z]+Application|Tomcat started|ERROR" | head -15
-          echo "ERROS_FIM"
+          echo "ESTADO_BACKEND: $(docker inspect -f 'status={{.State.Status}} restarts={{.RestartCount}}' gestao-backend-1 < /dev/null)"
+          NET=$(docker network ls --format '{{.Name}}' < /dev/null | grep gestao | grep internal | head -1)
+          echo "PROBE_HEALTH: $(docker run --rm --network $NET curlimages/curl:latest -s -o /dev/null -w '%{http_code}' --max-time 15 http://backend:8080/health < /dev/null)"
+          echo "PROBE_ACTUATOR: $(docker run --rm --network $NET curlimages/curl:latest -s --max-time 15 http://backend:8080/actuator/health < /dev/null)"
+          echo "LOGS_INICIO"
+          docker logs gestao-backend-1 2>&1 < /dev/null | grep -E "Started |Tomcat started|LiveReload|APPLICATION FAILED" | tail -5
+          echo "LOGS_FIM"
           echo "FIM_DIAG"
           REMOTE
