@@ -1,0 +1,36 @@
+name: Ops - Diag Gestao
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: ssh-agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Diag
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -o StrictHostKeyChecking=no $VPS_USER@$VPS_HOST 'bash -s' <<'REMOTE'
+          set +e
+          echo "PS_A_INICIO"
+          docker ps -a --format "{{.Names}} | {{.Status}} | {{.Image}}" < /dev/null
+          echo "PS_A_FIM"
+          echo "ESTADO_BACKEND: $(docker inspect -f '{{.State.Status}} exitcode={{.State.ExitCode}} oom={{.State.OOMKilled}} iniciado={{.State.StartedAt}}' gestao-backend-1 < /dev/null)"
+          echo "FREE_INICIO"
+          free -m
+          echo "FREE_FIM"
+          echo "DF_INICIO"
+          df -h / /var/lib/docker 2>/dev/null
+          docker system df < /dev/null
+          echo "DF_FIM"
+          echo "LOGS_BACKEND_INICIO"
+          docker logs --tail=20 gestao-backend-1 2>&1 < /dev/null
+          echo "LOGS_BACKEND_FIM"
+          echo "FIM_DIAG"
+          REMOTE
