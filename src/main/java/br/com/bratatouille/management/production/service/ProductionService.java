@@ -225,15 +225,30 @@ public class ProductionService {
         );
     }
 
+    /**
+     * The stock gate lives in production, not in the simulation: a real
+     * production cannot start without the real stock it will consume.
+     * The refusal names the item and exactly what is missing, so the
+     * kitchen knows what to buy instead of guessing. An item without a
+     * stock record counts as zero available.
+     */
     private void validateStock(RecipeItem recipeItem, BigDecimal requiredQuantity) {
-        Stock stock = stockRepository.findByItemId(recipeItem.getItem().getId())
-                .orElseThrow(() -> new NoSuchElementException(
-                        "Stock not found for item: " + recipeItem.getItem().getName()
-                ));
+        BigDecimal available = stockRepository.findByItemId(recipeItem.getItem().getId())
+                .map(Stock::getQuantity)
+                .orElse(BigDecimal.ZERO);
 
-        if (stock.getQuantity().compareTo(requiredQuantity) < 0) {
-            throw new IllegalArgumentException("Insufficient stock for item: " + recipeItem.getItem().getName());
+        if (available.compareTo(requiredQuantity) < 0) {
+            BigDecimal missing = requiredQuantity.subtract(available);
+            throw new IllegalArgumentException(
+                    "Insufficient stock for item: " + recipeItem.getItem().getName()
+                            + " (required: " + plain(requiredQuantity)
+                            + ", available: " + plain(available)
+                            + ", missing: " + plain(missing) + ")");
         }
+    }
+
+    private String plain(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString();
     }
 
     private void validate(ProductionCreateRequest request) {
