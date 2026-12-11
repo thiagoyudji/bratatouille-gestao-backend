@@ -2,11 +2,15 @@ package br.com.bratatouille.management.item.service;
 
 import br.com.bratatouille.management.generated.model.CreateItemRequest;
 import br.com.bratatouille.management.generated.model.ItemResponse;
+import br.com.bratatouille.management.generated.model.RecipeCreateRequest;
+import br.com.bratatouille.management.generated.model.RecipeItemRequest;
+import br.com.bratatouille.management.generated.model.RecipeResponse;
 import br.com.bratatouille.management.generated.model.UpdateItemRequest;
 import br.com.bratatouille.management.item.entity.Item;
 import br.com.bratatouille.management.item.entity.ItemType;
 import br.com.bratatouille.management.item.entity.UnitType;
 import br.com.bratatouille.management.item.repository.ItemRepository;
+import br.com.bratatouille.management.recipe.service.RecipeService;
 import br.com.bratatouille.management.sellableStock.entity.SellableStock;
 import br.com.bratatouille.management.sellableStock.repository.SellableStockRepository;
 import org.junit.jupiter.api.Test;
@@ -36,6 +40,9 @@ class ItemServiceIT {
 
     @Autowired
     private SellableStockRepository sellableStockRepository;
+
+    @Autowired
+    private RecipeService recipeService;
 
     @Test
     void createAndFindItemPersistsInventoryRules() {
@@ -85,21 +92,147 @@ class ItemServiceIT {
     }
 
     @Test
-    void createRejectsMissingPrices() {
-        // Decided rule (Thiago, 2026-12-09, final): price is required at item
-        // registration; a price-less item silently behaves as R$ 0 and breaks
-        // simulation, production and sale calculations.
+    void createFinishedProductRejectsMissingPrices() {
+        // Decided rule (Thiago, 2026-12-09, final): a finished product must
+        // be born with both sale prices; a price-less finished product
+        // silently behaves as R$ 0 and breaks simulation, production and
+        // sale calculations. Since 2026-12-11 the guard applies only to
+        // FINISHED_PRODUCT — ingredients and packaging are born price-less
+        // in the structural registration (see the two tests below).
         long initialCount = itemRepository.count();
 
         CreateItemRequest request = new CreateItemRequest();
         request.setName("No Price Item");
-        request.setType(CreateItemRequest.TypeEnum.PACKAGING);
+        request.setType(CreateItemRequest.TypeEnum.FINISHED_PRODUCT);
         request.setBaseUnit(CreateItemRequest.BaseUnitEnum.UN);
         request.setLowStockThreshold(new BigDecimal("2.000"));
         request.setCriticalStockThreshold(new BigDecimal("1.000"));
 
-        assertThrows(IllegalArgumentException.class, () -> itemService.create(request));
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> itemService.create(request));
+
+        assertEquals("pricePf is required", exception.getMessage());
         assertEquals(initialCount, itemRepository.count());
+    }
+
+    @Test
+    void createFinishedProductRejectsMissingPricePfOnly() {
+        long initialCount = itemRepository.count();
+
+        CreateItemRequest request = new CreateItemRequest();
+        request.setName("Jam without PF price");
+        request.setType(CreateItemRequest.TypeEnum.FINISHED_PRODUCT);
+        request.setBaseUnit(CreateItemRequest.BaseUnitEnum.UN);
+        request.setLowStockThreshold(new BigDecimal("2.000"));
+        request.setCriticalStockThreshold(new BigDecimal("1.000"));
+        request.setPricePj(new BigDecimal("22.10"));
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> itemService.create(request));
+
+        assertEquals("pricePf is required", exception.getMessage());
+        assertEquals(initialCount, itemRepository.count());
+    }
+
+    @Test
+    void createFinishedProductRejectsMissingPricePjOnly() {
+        long initialCount = itemRepository.count();
+
+        CreateItemRequest request = new CreateItemRequest();
+        request.setName("Jam without PJ price");
+        request.setType(CreateItemRequest.TypeEnum.FINISHED_PRODUCT);
+        request.setBaseUnit(CreateItemRequest.BaseUnitEnum.UN);
+        request.setLowStockThreshold(new BigDecimal("2.000"));
+        request.setCriticalStockThreshold(new BigDecimal("1.000"));
+        request.setPricePf(new BigDecimal("35.00"));
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> itemService.create(request));
+
+        assertEquals("pricePj is required", exception.getMessage());
+        assertEquals(initialCount, itemRepository.count());
+    }
+
+    @Test
+    void createIngredientWithoutPricesSucceeds() {
+        // Structural registration (Thiago, 2026-12-11): ingredients are
+        // registered with no values at all; prices arrive later, through
+        // purchases. The item must persist with both prices null.
+        CreateItemRequest request = new CreateItemRequest();
+        request.setName("Black olives");
+        request.setType(CreateItemRequest.TypeEnum.INGREDIENT);
+        request.setBaseUnit(CreateItemRequest.BaseUnitEnum.G);
+        request.setLowStockThreshold(new BigDecimal("10.000"));
+        request.setCriticalStockThreshold(new BigDecimal("5.000"));
+
+        ItemResponse created = itemService.create(request);
+
+        assertNotNull(created.getId());
+        assertNull(created.getPricePf());
+        assertNull(created.getPricePj());
+
+        Item persisted = itemRepository.findById(created.getId()).orElseThrow();
+        assertEquals(ItemType.INGREDIENT, persisted.getType());
+        assertNull(persisted.getPricePf());
+        assertNull(persisted.getPricePj());
+    }
+
+    @Test
+    void createPackagingWithoutPricesSucceeds() {
+        // Same structural rule as ingredients: jars, lids and labels are
+        // registered without prices.
+        CreateItemRequest request = new CreateItemRequest();
+        request.setName("Glass jar 150g");
+        request.setType(CreateItemRequest.TypeEnum.PACKAGING);
+        request.setBaseUnit(CreateItemRequest.BaseUnitEnum.UN);
+        request.setLowStockThreshold(new BigDecimal("10.000"));
+        request.setCriticalStockThreshold(new BigDecimal("5.000"));
+
+        ItemResponse created = itemService.create(request);
+
+        assertNotNull(created.getId());
+        assertNull(created.getPricePf());
+        assertNull(created.getPricePj());
+
+        Item persisted = itemRepository.findById(created.getId()).orElseThrow();
+        assertEquals(ItemType.PACKAGING, persisted.getType());
+        assertNull(persisted.getPricePf());
+        assertNull(persisted.getPricePj());
+    }
+
+    @Test
+    void recipeWithPriceLessIngredientCreatesNormally() {
+        // The structural load end to end: a price-less ingredient (created
+        // through the item registration) is referenced by a recipe whose
+        // output finished product is also born price-less.
+        CreateItemRequest ingredientRequest = new CreateItemRequest();
+        ingredientRequest.setName("Olive oil");
+        ingredientRequest.setType(CreateItemRequest.TypeEnum.INGREDIENT);
+        ingredientRequest.setBaseUnit(CreateItemRequest.BaseUnitEnum.ML);
+        ingredientRequest.setLowStockThreshold(new BigDecimal("10.000"));
+        ingredientRequest.setCriticalStockThreshold(new BigDecimal("5.000"));
+
+        ItemResponse ingredient = itemService.create(ingredientRequest);
+
+        RecipeItemRequest recipeItem = new RecipeItemRequest();
+        recipeItem.setItemId(ingredient.getId());
+        recipeItem.setQuantity(new BigDecimal("0.200"));
+
+        RecipeCreateRequest recipeRequest = new RecipeCreateRequest();
+        recipeRequest.setName("Structural tapenade");
+        recipeRequest.setOutputItemName("Structural tapenade");
+        recipeRequest.setItems(java.util.List.of(recipeItem));
+
+        RecipeResponse created = recipeService.create(recipeRequest);
+
+        assertNotNull(created.getId());
+        assertEquals(1, created.getItems().size());
+        assertEquals(ingredient.getId(), created.getItems().get(0).getItemId());
+
+        Item outputItem = itemRepository.findById(created.getOutputItemId()).orElseThrow();
+        assertEquals(ItemType.FINISHED_PRODUCT, outputItem.getType());
+        assertNull(outputItem.getPricePf());
+        assertNull(outputItem.getPricePj());
     }
 
     private Item savePriceLessItem(String name, ItemType type) {
