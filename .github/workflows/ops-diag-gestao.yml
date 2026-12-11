@@ -18,11 +18,11 @@ jobs:
         run: |
           ssh -o StrictHostKeyChecking=no $VPS_USER@$VPS_HOST 'bash -s' <<'REMOTE'
           set +e
-          echo "IMAGE_TAG_ENV: $(grep -E '^IMAGE_TAG=' /opt/stacks/gestao/.env < /dev/null | cut -d= -f2)"
-          echo "IMAGEM_CONTAINER: $(docker inspect -f '{{.Config.Image}} | {{.Image}}' gestao-backend-1 < /dev/null)"
-          echo "HEALTH_LOCAL: $(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -H 'Host: api.bratatouille.com.br' http://127.0.0.1/health)"
-          echo "LOGS_BACKEND_INICIO"
-          docker logs --tail=25 gestao-backend-1 2>&1 < /dev/null
-          echo "LOGS_BACKEND_FIM"
+          echo "PS_BACKEND: $(docker ps -a --filter name=gestao-backend-1 --format '{{.Status}}' < /dev/null)"
+          echo "ESTADO_BACKEND: $(docker inspect -f 'status={{.State.Status}} restarts={{.RestartCount}} exitcode={{.State.ExitCode}}' gestao-backend-1 < /dev/null)"
+          echo "HEALTH_HTTPS: $(curl -k -s -o /dev/null -w '%{http_code}' --max-time 15 -H 'Host: api.bratatouille.com.br' https://127.0.0.1/health)"
+          echo "ERROS_INICIO"
+          docker logs gestao-backend-1 2>&1 < /dev/null | grep -E "Could not resolve placeholder|APPLICATION FAILED TO START|Started [A-Za-z]+Application|Tomcat started|ERROR" | head -15
+          echo "ERROS_FIM"
           echo "FIM_DIAG"
           REMOTE
