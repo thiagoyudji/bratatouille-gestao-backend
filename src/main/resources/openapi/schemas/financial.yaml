@@ -49,12 +49,31 @@ FinancialSummaryResponse:
     endDate:
       type: string
       format: date
+    totalRevenue:
+      type: number
+      description: Money in — approved sales of the period.
     totalPurchases:
       type: number
+    purchasesPaidByCompany:
+      type: number
+      description: Informational — how much of the purchases the company itself paid.
+    purchasesPaidByPartners:
+      type: number
+      description: Informational — how much of the purchases partners paid out of pocket.
+    totalPendingReimbursements:
+      type: number
+      description: Informational — how much the company still owes partners at the end of the period.
+    pendingReimbursements:
+      type: array
+      items:
+        $ref: '../schemas/purchase.yaml#/PendingReimbursementResponse'
     totalOperationalCosts:
       type: number
     totalSpent:
       type: number
+    totalResult:
+      type: number
+      description: Result of the period — totalRevenue minus totalSpent.
     totalProductionCosts:
       type: number
     partners:
@@ -77,6 +96,7 @@ CashFlowEntryResponse:
       enum:
         - PURCHASE
         - OPERATIONAL_COST
+        - SALE
     sourceId:
       type: integer
       format: int64

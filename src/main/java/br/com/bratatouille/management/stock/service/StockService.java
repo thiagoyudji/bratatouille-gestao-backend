@@ -12,6 +12,8 @@ import br.com.bratatouille.management.stock.mapper.StockMapper;
 import br.com.bratatouille.management.stock.repository.StockMovementRepository;
 import br.com.bratatouille.management.stock.entity.StockMovementType;
 import br.com.bratatouille.management.stock.repository.StockRepository;
+import br.com.bratatouille.management.stockLot.entity.StockLotConsumptionSource;
+import br.com.bratatouille.management.stockLot.service.StockLotService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,19 +29,22 @@ public class StockService {
     private final StockMovementRepository stockMovementRepository;
     private final StockMovementService stockMovementService;
     private final ItemRepository itemRepository;
+    private final StockLotService stockLotService;
 
     public StockService(
             StockRepository stockRepository,
             StockMapper stockMapper,
             StockMovementRepository stockMovementRepository,
             StockMovementService stockMovementService,
-            ItemRepository itemRepository
+            ItemRepository itemRepository,
+            StockLotService stockLotService
     ) {
         this.stockRepository = stockRepository;
         this.stockMapper = stockMapper;
         this.stockMovementRepository = stockMovementRepository;
         this.stockMovementService = stockMovementService;
         this.itemRepository = itemRepository;
+        this.stockLotService = stockLotService;
     }
 
     public List<StockResponse> findAll() {
@@ -111,6 +116,9 @@ public class StockService {
 
         stockRepository.save(stock);
 
+        // A sale drains the oldest production lots first (PR-B rule 1).
+        stockLotService.consume(item, quantity, StockLotConsumptionSource.SALE, salesOrderId, null);
+
         stockMovementService.registerSaleOutput(item, quantity, salesOrderId);
     }
 
@@ -121,6 +129,8 @@ public class StockService {
         stock.remove(quantity);
 
         stockRepository.save(stock);
+
+        stockLotService.consume(item, quantity, StockLotConsumptionSource.OPERATIONAL_LOSS, operationalLossId, null);
 
         stockMovementService.registerOperationalLoss(item, quantity, operationalLossId);
     }
@@ -217,6 +227,9 @@ public class StockService {
         stock.add(quantity);
 
         stockRepository.save(stock);
+
+        // A zero-cost entry is born as a lot worth R$ 0 (PR-B rule 1.4).
+        stockLotService.createZeroCostLot(item, java.time.LocalDate.now(), quantity);
 
         stockMovementService.registerZeroCostEntry(item, quantity, zeroCostEntryId);
     }

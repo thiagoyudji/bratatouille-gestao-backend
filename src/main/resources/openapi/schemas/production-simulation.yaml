@@ -23,8 +23,13 @@ ProductionSimulationItemResponse:
       type: number
     unitCost:
       type: number
+      nullable: true
+      description: The highest price ever paid for this item (ceiling estimate). Null when the item was never bought.
     totalCost:
       type: number
+    noPriceReference:
+      type: boolean
+      description: True when the item was never bought, so there is no price reference for it.
 
 ProductionSimulationResponse:
   type: object
@@ -45,6 +50,16 @@ ProductionSimulationResponse:
       description: Estimated pots that can be produced from the supplied inputs
     estimatedTotalCost:
       type: number
+      description: Ceiling estimate — items at the highest price ever paid, plus the estimated general costs.
+    estimatedOverheadCost:
+      type: number
+      description: Estimated general costs for this production (the month's gas, electricity and water share per pot, from the last closed month or the current month's partial rate).
+    ceilingEstimate:
+      type: boolean
+      description: Always true — this number is a ceiling estimate, not a recorded cost.
+    estimateIncomplete:
+      type: boolean
+      description: True when at least one item has no price reference.
     planningNote:
       type: string
       nullable: true

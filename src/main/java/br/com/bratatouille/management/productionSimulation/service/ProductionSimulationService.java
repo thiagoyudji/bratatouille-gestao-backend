@@ -4,13 +4,18 @@ import br.com.bratatouille.management.generated.model.ProductionSimulationItemRe
 import br.com.bratatouille.management.generated.model.ProductionSimulationInputRequest;
 import br.com.bratatouille.management.generated.model.ProductionSimulationRequest;
 import br.com.bratatouille.management.generated.model.ProductionSimulationResponse;
+import br.com.bratatouille.management.common.util.MoneyUtils;
 import br.com.bratatouille.management.cost.service.CostService;
+import br.com.bratatouille.management.cost.service.OverheadRateService;
+import br.com.bratatouille.management.production.entity.Production;
+import br.com.bratatouille.management.production.repository.ProductionRepository;
 import br.com.bratatouille.management.recipe.entity.Recipe;
 import br.com.bratatouille.management.recipe.entity.RecipeItem;
 import br.com.bratatouille.management.recipe.repository.RecipeRepository;
 import br.com.bratatouille.management.item.entity.ItemType;
 import br.com.bratatouille.management.stock.entity.Stock;
 import br.com.bratatouille.management.stock.repository.StockRepository;
+import br.com.bratatouille.management.stockLot.service.StockLotService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,15 +33,123 @@ public class ProductionSimulationService {
     private final RecipeRepository recipeRepository;
     private final StockRepository stockRepository;
     private final CostService costService;
+    private final StockLotService stockLotService;
+    private final OverheadRateService overheadRateService;
+    private final ProductionRepository productionRepository;
 
     public ProductionSimulationService(
             RecipeRepository recipeRepository,
             StockRepository stockRepository,
-            CostService costService
+            CostService costService,
+            StockLotService stockLotService,
+            OverheadRateService overheadRateService,
+            ProductionRepository productionRepository
     ) {
         this.recipeRepository = recipeRepository;
         this.stockRepository = stockRepository;
         this.costService = costService;
+        this.stockLotService = stockLotService;
+        this.overheadRateService = overheadRateService;
+        this.productionRepository = productionRepository;
+    }
+
+    /**
+     * PR-B rule 3: the simulation prices every item at the HIGHEST price
+     * ever paid for it, so the estimate is a ceiling — it may err, but only
+     * upwards. An item that was never bought has no price reference: the
+     * line is flagged and the estimate is marked incomplete, never zeroed
+     * in disguise. The simulation persists nothing.
+     */
+    private java.util.Optional<BigDecimal> ceilingPrice(br.com.bratatouille.management.item.entity.Item item) {
+        return stockLotService.findHighestPurchaseUnitPrice(item);
+    }
+
+    private void applyCeilingPrice(ProductionSimulationItemResponse line,
+                                   br.com.bratatouille.management.item.entity.Item item,
+                                   BigDecimal requiredQuantity) {
+        java.util.Optional<BigDecimal> price = ceilingPrice(item);
+        if (price.isEmpty()) {
+            line.setUnitCost(null);
+            line.setTotalCost(BigDecimal.ZERO);
+            line.setNoPriceReference(true);
+        } else {
+            line.setUnitCost(price.get());
+            line.setTotalCost(MoneyUtils.normalize(price.get().multiply(requiredQuantity)));
+            line.setNoPriceReference(false);
+        }
+    }
+
+    /**
+     * Adds the estimated general-costs line (rate of the last closed month,
+     * or the current month's partial rate) and marks the estimate as a
+     * ceiling. The overhead line is what represents the stove/energy/water
+     * share — it is inside the rate, never added on top of it (PR-B 5.4).
+     */
+    private void applyOverheadAndFlags(ProductionSimulationResponse response, BigDecimal pots) {
+        BigDecimal rate = overheadRateService.findEstimatedRate(java.time.LocalDate.now());
+        BigDecimal overhead = pots == null
+                ? BigDecimal.ZERO
+                : MoneyUtils.normalize(rate.multiply(pots));
+        response.setEstimatedOverheadCost(overhead);
+        boolean incomplete = response.getItems() != null && response.getItems().stream()
+                .anyMatch(line -> Boolean.TRUE.equals(line.getNoPriceReference()));
+        response.setEstimateIncomplete(incomplete);
+        response.setCeilingEstimate(true);
+        BigDecimal itemsTotal = response.getItems() == null
+                ? BigDecimal.ZERO
+                : response.getItems().stream()
+                        .map(ProductionSimulationItemResponse::getTotalCost)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+        response.setEstimatedTotalCost(MoneyUtils.normalize(itemsTotal.add(overhead)));
+    }
+
+    private record EffectiveYield(BigDecimal yieldPerBatch, boolean fromHistory) {
+    }
+
+    /**
+     * PR-B rule 3.5: the yield comes from the system's own production
+     * history, using the WORST yield ever observed for the recipe (fewer
+     * pots per batch), so the simulation never promises pots that may not
+     * come out. Without history, the registered nominal yield is used.
+     */
+    private EffectiveYield effectiveYield(Recipe recipe) {
+        BigDecimal nominal = recipe.getYieldQuantity();
+        List<Production> productions = productionRepository.findByRecipeIdWithItems(recipe.getId());
+        BigDecimal worst = null;
+        for (Production production : productions) {
+            BigDecimal limitingBatches = null;
+            for (br.com.bratatouille.management.production.entity.ProductionItem produced
+                    : production.getItems()) {
+                if (produced.getItem().getType() == ItemType.PACKAGING) {
+                    continue;
+                }
+                BigDecimal recipeQuantity = recipe.getItems().stream()
+                        .filter(ri -> ri.getItem().getId().equals(produced.getItem().getId()))
+                        .map(RecipeItem::getQuantity)
+                        .findFirst()
+                        .orElse(null);
+                if (recipeQuantity == null || recipeQuantity.compareTo(BigDecimal.ZERO) == 0) {
+                    continue;
+                }
+                BigDecimal batches = produced.getConsumedQuantity()
+                        .divide(recipeQuantity, 6, RoundingMode.HALF_UP);
+                if (limitingBatches == null || batches.compareTo(limitingBatches) > 0) {
+                    limitingBatches = batches;
+                }
+            }
+            if (limitingBatches == null || limitingBatches.compareTo(BigDecimal.ZERO) == 0) {
+                continue;
+            }
+            BigDecimal potsPerBatch = production.getProducedQuantity()
+                    .divide(limitingBatches, 6, RoundingMode.HALF_UP);
+            if (worst == null || potsPerBatch.compareTo(worst) < 0) {
+                worst = potsPerBatch;
+            }
+        }
+        if (worst != null) {
+            return new EffectiveYield(worst, true);
+        }
+        return new EffectiveYield(nominal, false);
     }
 
     @Transactional(readOnly = true)
@@ -53,14 +166,11 @@ public class ProductionSimulationService {
         if (recipe.getYieldQuantity() == null) {
             throw new IllegalArgumentException("Cannot estimate finished units without a reference yield");
         }
+        EffectiveYield yield = effectiveYield(recipe);
         List<ProductionSimulationItemResponse> items = recipe.getItems()
                 .stream()
-                .map(item -> simulateItem(item, quantity))
+                .map(item -> simulateItem(item, quantity, yield.yieldPerBatch()))
                 .toList();
-
-        BigDecimal totalCost = items.stream()
-                .map(ProductionSimulationItemResponse::getTotalCost)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         ProductionSimulationResponse response = new ProductionSimulationResponse();
 
@@ -70,7 +180,11 @@ public class ProductionSimulationService {
         response.setOutputItemName(recipe.getOutputItem().getName());
         response.setQuantity(quantity);
         response.setItems(items);
-        response.setEstimatedTotalCost(totalCost);
+        if (!yield.fromHistory()) {
+            response.setPlanningNote(
+                    "Rendimento estimado pelo cadastro da receita, ainda sem histórico de produções.");
+        }
+        applyOverheadAndFlags(response, quantity);
 
         return response;
     }
@@ -121,8 +235,9 @@ public class ProductionSimulationService {
                         .divide(item.getQuantity(), 6, RoundingMode.DOWN))
                 .min(BigDecimal::compareTo)
                 .orElse(BigDecimal.ZERO);
-        BigDecimal pots = recipe.getYieldQuantity() == null ? null
-                : factor.multiply(recipe.getYieldQuantity()).setScale(0, RoundingMode.DOWN);
+        EffectiveYield yield = effectiveYield(recipe);
+        BigDecimal pots = yield.yieldPerBatch() == null ? null
+                : factor.multiply(yield.yieldPerBatch()).setScale(0, RoundingMode.DOWN);
         if (request.getPlannedFinishedQuantity() != null) {
             if (request.getPlannedFinishedQuantity().compareTo(BigDecimal.ZERO) <= 0
                     || request.getPlannedFinishedQuantity().stripTrailingZeros().scale() > 0) {
@@ -144,8 +259,11 @@ public class ProductionSimulationService {
         response.setOutputItemName(recipe.getOutputItem().getName());
         response.setQuantity(pots);
         response.setItems(items);
-        response.setEstimatedTotalCost(items.stream().map(ProductionSimulationItemResponse::getTotalCost)
-                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        if (!yield.fromHistory() && recipe.getYieldQuantity() != null) {
+            response.setPlanningNote(
+                    "Rendimento estimado pelo cadastro da receita, ainda sem histórico de produções.");
+        }
+        applyOverheadAndFlags(response, pots);
         return response;
     }
 
@@ -165,9 +283,10 @@ public class ProductionSimulationService {
         }
 
         boolean knownYield = recipe.getYieldQuantity() != null;
+        EffectiveYield yield = effectiveYield(recipe);
         List<ProductionSimulationItemResponse> lines = recipe.getItems().stream()
                 .filter(line -> knownYield || line.getItem().getType() == ItemType.PACKAGING)
-                .map(line -> simulateItemForTarget(line, planned, recipe.getYieldQuantity()))
+                .map(line -> simulateItemForTarget(line, planned, yield.yieldPerBatch()))
                 .toList();
 
         ProductionSimulationResponse response = new ProductionSimulationResponse();
@@ -177,11 +296,11 @@ public class ProductionSimulationService {
         response.setOutputItemName(recipe.getOutputItem().getName());
         response.setQuantity(planned);
         response.setItems(lines);
-        response.setEstimatedTotalCost(lines.stream()
-                .map(ProductionSimulationItemResponse::getTotalCost)
-                .reduce(BigDecimal.ZERO, BigDecimal::add));
-        response.setPlanningNote(knownYield ? null :
-                "Rendimento desconhecido: ingredientes e custos correspondentes não podem ser estimados. Apenas embalagens foram planejadas.");
+        response.setPlanningNote(knownYield
+                ? (yield.fromHistory() ? null
+                        : "Rendimento estimado pelo cadastro da receita, ainda sem histórico de produções.")
+                : "Rendimento desconhecido: ingredientes e custos correspondentes não podem ser estimados. Apenas embalagens foram planejadas.");
+        applyOverheadAndFlags(response, planned);
         return response;
     }
 
@@ -194,7 +313,6 @@ public class ProductionSimulationService {
                     .divide(referenceYield, 6, RoundingMode.HALF_UP);
         BigDecimal currentStock = stockRepository.findByItemId(recipeItem.getItem().getId())
                 .map(Stock::getQuantity).orElse(BigDecimal.ZERO);
-        BigDecimal unitCost = costService.findUnitCostOrZero(recipeItem.getItem());
         ProductionSimulationItemResponse line = new ProductionSimulationItemResponse();
         line.setItemId(recipeItem.getItem().getId());
         line.setItemName(recipeItem.getItem().getName());
@@ -207,8 +325,7 @@ public class ProductionSimulationService {
         line.setYieldPercentage(BigDecimal.ONE);
         line.setCurrentStock(currentStock);
         line.setMissingQuantity(required.subtract(currentStock).max(BigDecimal.ZERO));
-        line.setUnitCost(unitCost);
-        line.setTotalCost(unitCost.multiply(required));
+        applyCeilingPrice(line, recipeItem.getItem(), required);
         return line;
     }
 
@@ -216,7 +333,6 @@ public class ProductionSimulationService {
         BigDecimal required = recipeItem.getQuantity().multiply(factor);
         BigDecimal excess = supplied.subtract(required).max(BigDecimal.ZERO);
         BigDecimal missing = required.subtract(supplied).max(BigDecimal.ZERO);
-        BigDecimal unitCost = costService.findUnitCostOrZero(recipeItem.getItem());
         ProductionSimulationItemResponse response = new ProductionSimulationItemResponse();
         response.setItemId(recipeItem.getItem().getId());
         response.setItemName(recipeItem.getItem().getName());
@@ -227,8 +343,7 @@ public class ProductionSimulationService {
         response.setYieldPercentage(BigDecimal.ONE);
         response.setCurrentStock(supplied);
         response.setMissingQuantity(missing);
-        response.setUnitCost(unitCost);
-        response.setTotalCost(unitCost.multiply(required));
+        applyCeilingPrice(response, recipeItem.getItem(), required);
         return response;
     }
 
@@ -236,7 +351,6 @@ public class ProductionSimulationService {
         BigDecimal required = recipeItem.getQuantity().multiply(producedUnits);
         BigDecimal currentStock = stockRepository.findByItemId(recipeItem.getItem().getId())
                 .map(Stock::getQuantity).orElse(BigDecimal.ZERO);
-        BigDecimal unitCost = costService.findUnitCostOrZero(recipeItem.getItem());
         ProductionSimulationItemResponse response = new ProductionSimulationItemResponse();
         response.setItemId(recipeItem.getItem().getId());
         response.setItemName(recipeItem.getItem().getName());
@@ -247,16 +361,15 @@ public class ProductionSimulationService {
         response.setYieldPercentage(BigDecimal.ONE);
         response.setCurrentStock(currentStock);
         response.setMissingQuantity(required.subtract(currentStock).max(BigDecimal.ZERO));
-        response.setUnitCost(unitCost);
-        response.setTotalCost(unitCost.multiply(required));
+        applyCeilingPrice(response, recipeItem.getItem(), required);
         return response;
     }
 
-    private ProductionSimulationItemResponse simulateItem(RecipeItem recipeItem, BigDecimal quantity) {
+    private ProductionSimulationItemResponse simulateItem(RecipeItem recipeItem, BigDecimal quantity, BigDecimal yieldPerBatch) {
         BigDecimal usableQuantity = recipeItem.getItem().getType() == ItemType.PACKAGING
                 ? recipeItem.getQuantity().multiply(quantity)
                 : recipeItem.getQuantity().multiply(quantity)
-                    .divide(recipeItem.getRecipe().getYieldQuantity(), 6, RoundingMode.HALF_UP);
+                    .divide(yieldPerBatch, 6, RoundingMode.HALF_UP);
 
         BigDecimal requiredQuantity = usableQuantity.divide(
                 BigDecimal.ONE,
@@ -272,10 +385,6 @@ public class ProductionSimulationService {
 
         BigDecimal missing = requiredQuantity.subtract(currentStock).max(BigDecimal.ZERO);
 
-        BigDecimal unitCost = costService.findUnitCostOrZero(recipeItem.getItem());
-
-        BigDecimal totalCost = unitCost.multiply(requiredQuantity);
-
         ProductionSimulationItemResponse response = new ProductionSimulationItemResponse();
 
         response.setItemId(recipeItem.getItem().getId());
@@ -289,8 +398,7 @@ public class ProductionSimulationService {
         response.setYieldPercentage(BigDecimal.ONE);
         response.setCurrentStock(currentStock);
         response.setMissingQuantity(missing);
-        response.setUnitCost(unitCost);
-        response.setTotalCost(totalCost);
+        applyCeilingPrice(response, recipeItem.getItem(), requiredQuantity);
 
         return response;
     }

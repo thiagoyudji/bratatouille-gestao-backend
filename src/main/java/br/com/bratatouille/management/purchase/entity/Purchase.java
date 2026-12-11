@@ -51,6 +51,21 @@ public class Purchase {
     @OneToMany(mappedBy = "purchase", cascade = CascadeType.ALL, orphanRemoval = true)
     private final List<PurchaseSplit> splits = new ArrayList<>();
 
+    // Reimbursement model (PR-B rule 5): only partner purchases have a status.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "reimbursement_status")
+    private ReimbursementStatus reimbursementStatus;
+
+    @Column(name = "converted_at")
+    private LocalDateTime convertedAt;
+
+    @ManyToOne
+    @JoinColumn(name = "converted_by_partner_id")
+    private Partner convertedBy;
+
+    @OneToMany(mappedBy = "purchase", cascade = CascadeType.ALL, orphanRemoval = true)
+    private final List<PurchaseReimbursement> reimbursements = new ArrayList<>();
+
     protected Purchase() {
     }
 
@@ -86,6 +101,15 @@ public class Purchase {
     ) {
         validateItemsData(itemsData);
         validateDuplicatedItems(itemsData);
+        if (payerType == PurchasePayerType.BRATATOUILLE
+                && splitsData != null && !splitsData.isEmpty()) {
+            // Company cash rule (Thiago, 2026-12-09): a Bratatouille-paid
+            // purchase never carries partner splits; accepting them would
+            // create a debit with no credit and silently unbalance the
+            // settlement (audit finding S4).
+            throw new IllegalArgumentException(
+                    "splits are not allowed for purchases paid by Bratatouille");
+        }
         List<PurchaseSplitData> normalizedSplits = splitsData == null ? List.of() : splitsData;
         validateSplitsData(normalizedSplits);
         validateDuplicatedSplitPartners(normalizedSplits);
@@ -96,6 +120,15 @@ public class Purchase {
         purchase.defineTotalFromItems();
         purchase.addSplits(normalizedSplits);
         purchase.validateSplitTotal();
+
+        // A partner purchase is born as a pending reimbursement; splits only
+        // exist when it is (or already was, for historical data) converted
+        // into a split between the partners.
+        if (payerType == PurchasePayerType.PARTNER) {
+            purchase.reimbursementStatus = normalizedSplits.isEmpty()
+                    ? ReimbursementStatus.PENDING
+                    : ReimbursementStatus.CONVERTED_TO_SPLIT;
+        }
 
         return purchase;
     }
@@ -207,7 +240,7 @@ public class Purchase {
     }
 
     private static void validateSplitsData(List<PurchaseSplitData> splitsData) {
-        // A purchase paid by Bratatouille may have no reimbursement split.
+        // Kept for the conversion path: splits are validated when they are born.
     }
 
     public Long getId() {
@@ -244,6 +277,124 @@ public class Purchase {
 
     public List<PurchaseSplit> getSplits() {
         return Collections.unmodifiableList(splits);
+    }
+
+    public ReimbursementStatus getReimbursementStatus() {
+        return reimbursementStatus;
+    }
+
+    public LocalDateTime getConvertedAt() {
+        return convertedAt;
+    }
+
+    public Partner getConvertedBy() {
+        return convertedBy;
+    }
+
+    public List<PurchaseReimbursement> getReimbursements() {
+        return Collections.unmodifiableList(reimbursements);
+    }
+
+    public BigDecimal getReimbursedAmount() {
+        return MoneyUtils.normalize(
+                this.reimbursements.stream()
+                        .map(PurchaseReimbursement::getAmount)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)
+        );
+    }
+
+    /**
+     * True while the company still owes the partner who paid. Purchases
+     * created before the reimbursement model existed (no status recorded)
+     * count as pending when they were paid by a partner and have no splits.
+     */
+    public boolean isPendingReimbursement() {
+        return reimbursementStatus == ReimbursementStatus.PENDING
+                || (reimbursementStatus == null
+                    && payerType == PurchasePayerType.PARTNER
+                    && splits.isEmpty());
+    }
+
+    /** How much the company still owes the partner who paid (zero when not pending). */
+    public BigDecimal getPendingReimbursementAmount() {
+        if (!isPendingReimbursement()) {
+            return BigDecimal.ZERO;
+        }
+        return MoneyUtils.normalize(totalAmount.subtract(getReimbursedAmount()));
+    }
+
+    /** Pending amount considering only paybacks registered up to {@code date}. */
+    public BigDecimal getPendingReimbursementAmountAt(LocalDate date) {
+        if (!isPendingReimbursement()) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal reimbursedUntil = this.reimbursements.stream()
+                .filter(r -> !r.getReimbursementDate().isAfter(date))
+                .map(PurchaseReimbursement::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return MoneyUtils.normalize(totalAmount.subtract(reimbursedUntil));
+    }
+
+    /**
+     * True when this purchase already behaves as a split between partners:
+     * converted in the new model, or a historical purchase that was created
+     * with splits before the reimbursement model existed.
+     */
+    public boolean isSettledDivision() {
+        return reimbursementStatus == ReimbursementStatus.CONVERTED_TO_SPLIT
+                || (reimbursementStatus == null && !splits.isEmpty());
+    }
+
+    /**
+     * Registers one payback (partial paybacks are allowed). The purchase
+     * becomes REIMBURSED when the paybacks reach its total. A payback is a
+     * cash movement that settles the company's debt, never a new expense.
+     */
+    public PurchaseReimbursement registerReimbursement(LocalDate reimbursementDate, BigDecimal amount) {
+        if (!isPendingReimbursement()) {
+            throw new IllegalStateException("only a pending purchase can receive a reimbursement");
+        }
+        PurchaseReimbursement reimbursement = PurchaseReimbursement.create(this, reimbursementDate, amount);
+        BigDecimal newTotal = getReimbursedAmount().add(reimbursement.getAmount());
+        if (newTotal.compareTo(totalAmount) > 0) {
+            throw new IllegalArgumentException("reimbursements cannot exceed the purchase total");
+        }
+        this.reimbursements.add(reimbursement);
+        if (MoneyUtils.equals(newTotal, totalAmount)) {
+            this.reimbursementStatus = ReimbursementStatus.REIMBURSED;
+        }
+        return reimbursement;
+    }
+
+    /**
+     * Converts the pending debt into a split between the partners. Explicit
+     * and irreversible: this is the moment splits are born (PR-B rule 5).
+     */
+    public void convertToSplit(
+            List<PurchaseSplitData> splitsData,
+            Partner convertedBy,
+            LocalDateTime convertedAt
+    ) {
+        if (!isPendingReimbursement()) {
+            throw new IllegalStateException("only a pending purchase can be converted into a split");
+        }
+        if (convertedBy == null) {
+            throw new IllegalArgumentException("convertedBy is required");
+        }
+        if (convertedAt == null) {
+            throw new IllegalArgumentException("convertedAt is required");
+        }
+        if (!this.reimbursements.isEmpty()) {
+            throw new IllegalStateException(
+                    "a purchase with partial reimbursements cannot be converted into a split");
+        }
+        validateSplitsData(splitsData);
+        validateDuplicatedSplitPartners(splitsData);
+        addSplits(splitsData);
+        validateSplitTotal();
+        this.reimbursementStatus = ReimbursementStatus.CONVERTED_TO_SPLIT;
+        this.convertedBy = convertedBy;
+        this.convertedAt = convertedAt;
     }
 
     public String getSupplier() {

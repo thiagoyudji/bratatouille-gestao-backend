@@ -9,6 +9,8 @@ import br.com.bratatouille.management.generated.model.OperationalCostCreateReque
 import br.com.bratatouille.management.generated.model.OperationalCostSplitRequest;
 import br.com.bratatouille.management.generated.model.PurchaseCreateRequest;
 import br.com.bratatouille.management.generated.model.PurchaseItemRequest;
+import br.com.bratatouille.management.generated.model.PurchaseConvertRequest;
+import br.com.bratatouille.management.generated.model.PurchaseResponse;
 import br.com.bratatouille.management.generated.model.PurchaseSplitRequest;
 import br.com.bratatouille.management.item.entity.Item;
 import br.com.bratatouille.management.item.entity.ItemType;
@@ -224,9 +226,9 @@ class FinancialServiceIT {
         PurchaseSplitRequest split = new PurchaseSplitRequest();
         split.setPartnerId(splitPartner.getId());
         split.setPercentage(new BigDecimal("100.00"));
-        request.setSplits(List.of(split));
 
-        purchaseService.create(request);
+        PurchaseResponse created = purchaseService.create(request);
+        convertToSplit(created.getId(), savedPayer.getId(), List.of(split));
 
         var balances = financialService.getBalances();
         var payerBalance = balances.stream().filter(b -> b.getPartnerId().equals(savedPayer.getId())).findFirst().orElseThrow();
@@ -365,9 +367,9 @@ class FinancialServiceIT {
         PurchaseSplitRequest split = new PurchaseSplitRequest();
         split.setPartnerId(paidBy.getId());
         split.setPercentage(new BigDecimal("100.00"));
-        request.setSplits(List.of(split));
 
-        purchaseService.create(request);
+        PurchaseResponse created = purchaseService.create(request);
+        convertToSplit(created.getId(), paidBy.getId(), List.of(split));
     }
 
     private void seedPurchaseWithQuantity(LocalDate purchaseDate, Partner paidBy, Item item, BigDecimal quantity, BigDecimal totalValue) {
@@ -387,9 +389,9 @@ class FinancialServiceIT {
         PurchaseSplitRequest split = new PurchaseSplitRequest();
         split.setPartnerId(paidBy.getId());
         split.setPercentage(new BigDecimal("100.00"));
-        request.setSplits(List.of(split));
 
-        purchaseService.create(request);
+        PurchaseResponse created = purchaseService.create(request);
+        convertToSplit(created.getId(), paidBy.getId(), List.of(split));
     }
 
     private Partner saveEligiblePartner(String name, String username) {
@@ -418,11 +420,8 @@ class FinancialServiceIT {
         purchaseItem.setTotalValue(totalValue);
         request.setItems(List.of(purchaseItem));
 
-        PurchaseSplitRequest split = new PurchaseSplitRequest();
-        split.setPartnerId(splitPartner.getId());
-        split.setPercentage(new BigDecimal("100.00"));
-        request.setSplits(List.of(split));
-
+        // PR-B: a company purchase never has splits — it is born settled by
+        // the company itself and never enters the partner settlement.
         purchaseService.create(request);
     }
 
@@ -443,9 +442,19 @@ class FinancialServiceIT {
         PurchaseSplitRequest split = new PurchaseSplitRequest();
         split.setPartnerId(splitPartner.getId());
         split.setPercentage(new BigDecimal("100.00"));
-        request.setSplits(List.of(split));
 
-        purchaseService.create(request);
+        PurchaseResponse created = purchaseService.create(request);
+        convertToSplit(created.getId(), payer.getId(), List.of(split));
+    }
+
+    // PR-B: a partner purchase is born as a pending reimbursement; the
+    // settled state these seeds need is reached through the conversion,
+    // exactly like the real flow.
+    private void convertToSplit(Long purchaseId, Long convertedByPartnerId, List<PurchaseSplitRequest> splits) {
+        PurchaseConvertRequest convert = new PurchaseConvertRequest();
+        convert.setConvertedByPartnerId(convertedByPartnerId);
+        convert.setSplits(splits);
+        purchaseService.convertToSplit(purchaseId, convert);
     }
 
     private void seedOperationalCost(LocalDate costDate, Partner paidBy, BigDecimal amount) {

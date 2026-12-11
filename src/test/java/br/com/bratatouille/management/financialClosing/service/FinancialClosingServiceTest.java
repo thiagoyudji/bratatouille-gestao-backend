@@ -1,5 +1,6 @@
 package br.com.bratatouille.management.financialClosing.service;
 
+import br.com.bratatouille.management.cost.service.OverheadRateService;
 import br.com.bratatouille.management.financial.service.FinancialService;
 import br.com.bratatouille.management.financialClosing.entity.FinancialClosing;
 import br.com.bratatouille.management.financialClosing.repository.FinancialClosingRepository;
@@ -34,6 +35,9 @@ class FinancialClosingServiceTest {
     @Mock
     private FinancialClosingRepository repository;
 
+    @Mock
+    private OverheadRateService overheadRateService;
+
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
     @Test
@@ -56,7 +60,7 @@ class FinancialClosingServiceTest {
             return closing;
         });
 
-        FinancialClosingService service = new FinancialClosingService(financialService, repository, objectMapper);
+        FinancialClosingService service = new FinancialClosingService(financialService, repository, objectMapper, overheadRateService);
 
         Long id = service.closePeriod(startDate, endDate);
 
@@ -78,7 +82,7 @@ class FinancialClosingServiceTest {
 
         when(repository.existsOverlapping(startDate, endDate)).thenReturn(true);
 
-        FinancialClosingService service = new FinancialClosingService(financialService, repository, objectMapper);
+        FinancialClosingService service = new FinancialClosingService(financialService, repository, objectMapper, overheadRateService);
 
         assertThrows(IllegalArgumentException.class, () -> service.closePeriod(startDate, endDate));
         verify(financialService, never()).getFinancialSummaryByPeriod(any(), any());
@@ -101,7 +105,7 @@ class FinancialClosingServiceTest {
 
         when(repository.findById(10L)).thenReturn(Optional.of(closing));
 
-        FinancialClosingService service = new FinancialClosingService(financialService, repository, objectMapper);
+        FinancialClosingService service = new FinancialClosingService(financialService, repository, objectMapper, overheadRateService);
         FinancialSummaryResponse restored = service.getClosedSummary(10L);
 
         assertEquals(startDate, restored.getStartDate());
@@ -115,7 +119,7 @@ class FinancialClosingServiceTest {
     void getClosedSummaryRejectsMissingClosing() {
         when(repository.findById(10L)).thenReturn(Optional.empty());
 
-        FinancialClosingService service = new FinancialClosingService(financialService, repository, objectMapper);
+        FinancialClosingService service = new FinancialClosingService(financialService, repository, objectMapper, overheadRateService);
 
         assertThrows(NoSuchElementException.class, () -> service.getClosedSummary(10L));
     }
