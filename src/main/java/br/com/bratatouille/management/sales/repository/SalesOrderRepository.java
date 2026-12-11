@@ -19,6 +19,9 @@ public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
 
     Optional<SalesOrder> findByPaymentProviderTransactionId(String paymentProviderTransactionId);
 
+    java.util.List<SalesOrder> findBySaleDateBetweenAndPaymentStatus(
+            LocalDate startDate, LocalDate endDate, SalesPaymentStatus paymentStatus);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         SELECT s
@@ -26,6 +29,17 @@ public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
         WHERE s.id = :id
     """)
     java.util.Optional<SalesOrder> findByIdForUpdate(@Param("id") Long id);
+
+    @Query("""
+        SELECT COALESCE(SUM(s.totalAmount), 0)
+        FROM SalesOrder s
+        WHERE s.saleDate < :date
+        AND s.paymentStatus = :paymentStatus
+    """)
+    BigDecimal sumTotalAmountBefore(
+            @Param("date") LocalDate date,
+            @Param("paymentStatus") SalesPaymentStatus paymentStatus
+    );
 
     @Query("""
         SELECT COALESCE(SUM(s.totalAmount), 0)

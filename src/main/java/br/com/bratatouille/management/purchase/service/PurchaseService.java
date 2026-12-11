@@ -23,7 +23,13 @@ import br.com.bratatouille.management.purchase.entity.PurchaseItem;
 import br.com.bratatouille.management.purchase.entity.PurchasePayerType;
 import br.com.bratatouille.management.purchase.mapper.PurchaseMapper;
 import br.com.bratatouille.management.purchase.repository.PurchaseRepository;
+import br.com.bratatouille.management.generated.model.PendingReimbursementResponse;
+import br.com.bratatouille.management.generated.model.PurchaseConvertRequest;
+import br.com.bratatouille.management.generated.model.PurchaseReimbursementRequest;
+import br.com.bratatouille.management.purchase.domain.PartnerPercentageData;
+import br.com.bratatouille.management.purchase.entity.PurchaseReimbursement;
 import br.com.bratatouille.management.stock.service.StockService;
+import br.com.bratatouille.management.stockLot.service.StockLotService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,6 +46,7 @@ public class PurchaseService {
     private final ItemRepository itemRepository;
     private final StockService stockService;
     private final FinancialClosingValidationService closingValidationService;
+    private final StockLotService stockLotService;
 
     public PurchaseService(
             PurchaseRepository purchaseRepository,
@@ -47,7 +54,8 @@ public class PurchaseService {
             PartnerRepository partnerRepository,
             ItemRepository itemRepository,
             StockService stockService,
-            FinancialClosingValidationService closingValidationService
+            FinancialClosingValidationService closingValidationService,
+            StockLotService stockLotService
     ) {
         this.purchaseRepository = purchaseRepository;
         this.purchaseMapper = purchaseMapper;
@@ -55,6 +63,7 @@ public class PurchaseService {
         this.itemRepository = itemRepository;
         this.stockService = stockService;
         this.closingValidationService = closingValidationService;
+        this.stockLotService = stockLotService;
     }
 
     @Transactional
@@ -76,7 +85,20 @@ public class PurchaseService {
 
         BigDecimal totalAmount = calculateTotalAmount(items);
 
-        List<PurchaseSplitData> splits = resolveSplits(request, totalAmount);
+        // PR-B rule 5: splits are never accepted at creation. A purchase paid
+        // by Bratatouille never carries splits (explicit error, audit S4);
+        // a purchase paid by a partner is born as a pending reimbursement and
+        // its splits are only born if it is later converted into a split.
+        if (request.getSplits() != null && !request.getSplits().isEmpty()) {
+            if (toPayerType(request.getPayerType()) == PurchasePayerType.BRATATOUILLE) {
+                throw new IllegalArgumentException(
+                        "splits are not allowed for purchases paid by Bratatouille");
+            }
+            throw new IllegalArgumentException(
+                    "splits are not accepted when creating a partner purchase: "
+                            + "it starts as a pending reimbursement and splits are "
+                            + "only created when it is converted into a split");
+        }
 
         Purchase purchase = Purchase.create(
                 request.getPurchaseDate(),
@@ -85,7 +107,7 @@ public class PurchaseService {
                 request.getSupplier(),
                 request.getNote(),
                 items,
-                splits
+                List.of()
         );
 
         Purchase saved = purchaseRepository.save(purchase);
@@ -149,27 +171,99 @@ public class PurchaseService {
         return purchaseMapper.toResponse(purchase);
     }
 
-    private List<PurchaseSplitData> resolveSplits(
-            PurchaseCreateRequest request,
+    /**
+     * Registers one payback of a pending partner purchase (partial paybacks
+     * are allowed). Paybacks never change any period result: the expense was
+     * the purchase itself (PR-B rule 5).
+     */
+    @Transactional
+    public PurchaseResponse registerReimbursement(Long purchaseId, PurchaseReimbursementRequest request) {
+        if (request == null || request.getReimbursementDate() == null) {
+            throw new IllegalArgumentException("reimbursementDate is required");
+        }
+        if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("amount must be greater than zero");
+        }
+
+        Purchase purchase = purchaseRepository.findById(purchaseId)
+                .orElseThrow(() -> new NoSuchElementException("Purchase not found"));
+
+        purchase.registerReimbursement(request.getReimbursementDate(), request.getAmount());
+
+        return purchaseMapper.toResponse(purchaseRepository.save(purchase));
+    }
+
+    /**
+     * Converts a pending partner purchase into a split between the partners.
+     * Without explicit splits, the partners' default percentages are used —
+     * this is where PurchaseSplitCalculator.calculateFromDefaultPercentages
+     * stops being dead code (PR-B rule 5).
+     */
+    @Transactional
+    public PurchaseResponse convertToSplit(Long purchaseId, PurchaseConvertRequest request) {
+        if (request == null || request.getConvertedByPartnerId() == null) {
+            throw new IllegalArgumentException("convertedByPartnerId is required");
+        }
+
+        Purchase purchase = purchaseRepository.findById(purchaseId)
+                .orElseThrow(() -> new NoSuchElementException("Purchase not found"));
+
+        closingValidationService.validateNotClosed(purchase.getPurchaseDate());
+
+        Partner convertedBy = partnerRepository.findById(request.getConvertedByPartnerId())
+                .orElseThrow(() -> new NoSuchElementException("Partner not found"));
+        validateEligiblePartner(convertedBy);
+
+        List<PurchaseSplitData> splits = resolveConversionSplits(request, purchase.getTotalAmount());
+
+        purchase.convertToSplit(splits, convertedBy, java.time.LocalDateTime.now());
+
+        return purchaseMapper.toResponse(purchaseRepository.save(purchase));
+    }
+
+    private List<PurchaseSplitData> resolveConversionSplits(
+            PurchaseConvertRequest request,
             BigDecimal totalAmount
     ) {
-        if (totalAmount.compareTo(BigDecimal.ZERO) == 0) {
-            return List.of();
-        }
-
         if (request.getSplits() == null || request.getSplits().isEmpty()) {
-            return List.of();
+            return PurchaseSplitCalculator.calculateFromDefaultPercentages(
+                    totalAmount,
+                    partnerRepository.findByActiveTrue()
+            );
         }
 
-        List<PartnerAmountData> reimbursements = request.getSplits()
-                .stream()
-                .map(split -> toPartnerAmountData(split, totalAmount))
-                .toList();
+        boolean hasAmounts = request.getSplits().stream()
+                .anyMatch(split -> split.getAmount() != null);
+        if (hasAmounts) {
+            List<PartnerAmountData> amounts = request.getSplits()
+                    .stream()
+                    .map(split -> toPartnerAmountData(split, totalAmount))
+                    .toList();
+            return PurchaseSplitCalculator.calculateFromAmounts(totalAmount, amounts);
+        }
 
-        return PurchaseSplitCalculator.calculateFromAmounts(
-                totalAmount,
-                reimbursements
-        );
+        List<PartnerPercentageData> percentages = request.getSplits()
+                .stream()
+                .map(split -> {
+                    Partner partner = partnerRepository.findById(split.getPartnerId())
+                            .orElseThrow(() -> new NoSuchElementException("Partner not found"));
+                    validateEligiblePartner(partner);
+                    return new PartnerPercentageData(partner, split.getPercentage());
+                })
+                .toList();
+        return PurchaseSplitCalculator.calculateFromCustomPercentages(totalAmount, percentages);
+    }
+
+    /** Purchases the company still has to pay back to partners, oldest first. */
+    @Transactional(readOnly = true)
+    public List<PendingReimbursementResponse> findPendingReimbursements() {
+        return purchaseRepository.findAll()
+                .stream()
+                .filter(Purchase::isPendingReimbursement)
+                .sorted(java.util.Comparator.comparing(Purchase::getPurchaseDate)
+                        .thenComparing(Purchase::getId))
+                .map(purchaseMapper::toPendingReimbursementResponse)
+                .toList();
     }
 
     private PartnerAmountData toPartnerAmountData(PurchaseSplitRequest request, BigDecimal totalAmount) {
@@ -259,6 +353,10 @@ public class PurchaseService {
                     item.getQuantity(),
                     purchase.getId()
             );
+
+            // Every purchase entry is born as a stock lot at the price really
+            // paid for it (PR-B rule 1).
+            stockLotService.createPurchaseLot(item, purchase.getPurchaseDate());
         }
     }
 }

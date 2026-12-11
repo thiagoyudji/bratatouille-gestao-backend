@@ -148,18 +148,28 @@ class PurchaseServiceIT {
         purchaseItem.setTotalValue(new BigDecimal("70.00"));
         request.setItems(List.of(purchaseItem));
 
-        PurchaseSplitRequest split = new PurchaseSplitRequest();
-        split.setPartnerId(payer.getId());
-        split.setPercentage(new BigDecimal("100.00"));
-        request.setSplits(List.of(split));
-
         PurchaseResponse response = purchaseService.create(request);
 
         assertNotNull(response.getId());
         assertEquals(LocalDate.of(2026, 8, 4), response.getPurchaseDate());
         assertEquals(new BigDecimal("70.00"), response.getTotalAmount());
         assertEquals(1, response.getItems().size());
-        assertEquals(1, response.getSplits().size());
+        // PR-B: a partner purchase is born as a pending reimbursement, with
+        // no splits; the split this test asserts on is born at conversion.
+        assertEquals(0, response.getSplits().size());
+        assertEquals(PurchaseResponse.ReimbursementStatusEnum.PENDING, response.getReimbursementStatus());
+
+        PurchaseSplitRequest split = new PurchaseSplitRequest();
+        split.setPartnerId(payer.getId());
+        split.setPercentage(new BigDecimal("100.00"));
+        br.com.bratatouille.management.generated.model.PurchaseConvertRequest convert =
+                new br.com.bratatouille.management.generated.model.PurchaseConvertRequest();
+        convert.setConvertedByPartnerId(payer.getId());
+        convert.setSplits(List.of(split));
+        PurchaseResponse converted = purchaseService.convertToSplit(response.getId(), convert);
+        assertEquals(1, converted.getSplits().size());
+        assertEquals(PurchaseResponse.ReimbursementStatusEnum.CONVERTED_TO_SPLIT,
+                converted.getReimbursementStatus());
 
         Stock stock = stockRepository.findByItemId(flour.getId()).orElseThrow();
         assertEquals(new BigDecimal("3.500"), stock.getQuantity());
@@ -248,11 +258,8 @@ class PurchaseServiceIT {
 
         request.setItems(List.of(firstItem, secondItem));
 
-        PurchaseSplitRequest split = new PurchaseSplitRequest();
-        split.setPartnerId(payer.getId());
-        split.setPercentage(new BigDecimal("100.00"));
-        request.setSplits(List.of(split));
-
+        // PR-B: no splits at creation (partner purchases start pending), so
+        // the stock failure is what aborts this creation, as before.
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> purchaseService.create(request));
 
         assertEquals(initialPurchaseCount, purchaseRepository.count());

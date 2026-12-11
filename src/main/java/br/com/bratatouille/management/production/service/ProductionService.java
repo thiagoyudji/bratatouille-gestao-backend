@@ -15,6 +15,9 @@ import br.com.bratatouille.management.recipe.repository.RecipeRepository;
 import br.com.bratatouille.management.stock.entity.Stock;
 import br.com.bratatouille.management.stock.repository.StockRepository;
 import br.com.bratatouille.management.stock.service.StockService;
+import br.com.bratatouille.management.stockLot.domain.LotConsumptionResult;
+import br.com.bratatouille.management.stockLot.entity.StockLotConsumptionSource;
+import br.com.bratatouille.management.stockLot.service.StockLotService;
 import org.springframework.stereotype.Service;
 import br.com.bratatouille.management.lot.entity.Lot;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +38,7 @@ public class ProductionService {
     private final StockRepository stockRepository;
     private final StockService stockService;
     private final FinancialClosingValidationService closingValidationService;
+    private final StockLotService stockLotService;
 
     public ProductionService(
             ProductionRepository productionRepository,
@@ -43,7 +47,8 @@ public class ProductionService {
             CostService costService,
             StockRepository stockRepository,
             StockService stockService,
-            FinancialClosingValidationService closingValidationService
+            FinancialClosingValidationService closingValidationService,
+            StockLotService stockLotService
     ) {
         this.productionRepository = productionRepository;
         this.recipeRepository = recipeRepository;
@@ -52,6 +57,7 @@ public class ProductionService {
         this.stockRepository = stockRepository;
         this.stockService = stockService;
         this.closingValidationService = closingValidationService;
+        this.stockLotService = stockLotService;
     }
 
     @Transactional
@@ -86,19 +92,45 @@ public class ProductionService {
 
         Production saved = productionRepository.save(production);
 
+        // PR-B rule 1: the real cost of the production is the sum of the lot
+        // drains — oldest lots first, at the prices really paid for them.
+        // Each consumed item records which lots it drained and what each
+        // drain cost. When lots do not cover an item, the item is flagged
+        // cost-incomplete instead of silently costing the rest as zero.
+        saved.getItems().forEach(productionItem -> {
+            LotConsumptionResult result = stockLotService.consume(
+                    productionItem.getItem(),
+                    productionItem.getConsumedQuantity(),
+                    StockLotConsumptionSource.PRODUCTION,
+                    saved.getId(),
+                    productionItem.getId()
+            );
+            productionItem.recordLotCost(
+                    result.unitCost(),
+                    result.totalValue(),
+                    !result.complete()
+            );
+        });
+        saved.recalculateCostsFromItems();
+        Production costed = productionRepository.save(saved);
+
         itemsData.forEach(itemData -> stockService.removeForProduction(
                 itemData.item(),
                 itemData.consumedQuantity(),
-                saved.getId()
+                costed.getId()
         ));
 
         stockService.addFromProduction(
                 recipe.getOutputItem(),
                 producedQuantity,
-                saved.getId()
+                costed.getId()
         );
 
-        return productionMapper.toResponse(saved);
+        // The output is born as a production lot at its direct cost; the
+        // month closing later adds the general-costs share to this lot.
+        stockLotService.createProductionLot(costed);
+
+        return productionMapper.toResponse(costed);
     }
 
     @Transactional(readOnly = true)
@@ -184,11 +216,12 @@ public class ProductionService {
 
     private ProductionItemData buildProductionItemData(RecipeItem recipeItem, BigDecimal consumedQuantity) {
         validateStock(recipeItem, consumedQuantity);
-        BigDecimal unitCost = costService.findUnitCostOrZero(recipeItem.getItem());
-        BigDecimal totalCost = MoneyUtils.normalize(unitCost.multiply(consumedQuantity));
+        // Costs start at zero here on purpose: they are recorded from the
+        // real lot drains right after the production is saved (PR-B rule 1).
+        // No average and no "cost or zero" lookup is used anymore.
         return new ProductionItemData(
                 recipeItem.getItem(), consumedQuantity, consumedQuantity,
-                BigDecimal.ZERO, BigDecimal.ONE, unitCost, totalCost
+                BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO
         );
     }
 

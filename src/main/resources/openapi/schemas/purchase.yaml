@@ -133,6 +133,29 @@ PurchaseResponse:
       type: array
       items:
         $ref: '#/PurchaseSplitResponse'
+    reimbursementStatus:
+      type: string
+      description: Only for purchases paid by a partner. Company purchases have no status.
+      enum:
+        - PENDING
+        - REIMBURSED
+        - CONVERTED_TO_SPLIT
+    reimbursedAmount:
+      type: number
+    pendingReimbursementAmount:
+      type: number
+    reimbursements:
+      type: array
+      items:
+        $ref: '#/PurchaseReimbursementResponse'
+    convertedAt:
+      type: string
+      format: date-time
+    convertedByPartnerId:
+      type: integer
+      format: int64
+    convertedByPartnerName:
+      type: string
 
 PurchaseItemResponse:
   type: object
@@ -170,4 +193,65 @@ PurchaseSplitResponse:
     percentage:
       type: number
     owedAmount:
+      type: number
+
+PurchaseReimbursementResponse:
+  type: object
+  properties:
+    id:
+      type: integer
+      format: int64
+    reimbursementDate:
+      type: string
+      format: date
+    amount:
+      type: number
+
+PurchaseReimbursementRequest:
+  type: object
+  required:
+    - reimbursementDate
+    - amount
+  properties:
+    reimbursementDate:
+      type: string
+      format: date
+    amount:
+      type: number
+
+PurchaseConvertRequest:
+  type: object
+  required:
+    - convertedByPartnerId
+  properties:
+    convertedByPartnerId:
+      type: integer
+      format: int64
+    splits:
+      type: array
+      description: Optional. When omitted, the partners' default percentages are used.
+      items:
+        $ref: '#/PurchaseSplitRequest'
+
+PendingReimbursementResponse:
+  type: object
+  properties:
+    purchaseId:
+      type: integer
+      format: int64
+    partnerId:
+      type: integer
+      format: int64
+    partnerName:
+      type: string
+    purchaseDate:
+      type: string
+      format: date
+    supplier:
+      type: string
+    totalAmount:
+      type: number
+    reimbursedAmount:
+      type: number
+    pendingAmount:
       type: number

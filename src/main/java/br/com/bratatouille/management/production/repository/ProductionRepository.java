@@ -54,6 +54,23 @@ public interface ProductionRepository extends JpaRepository<Production, Long> {
 """)
     BigDecimal sumTotalCostByOutputItemId(Long itemId);
 
+    List<Production> findByProductionDateBetween(LocalDate startDate, LocalDate endDate);
+
+    @Query("""
+        SELECT COALESCE(SUM(p.producedQuantity), 0)
+        FROM Production p
+        WHERE p.productionDate BETWEEN :startDate AND :endDate
+        """)
+    BigDecimal sumProducedQuantityByProductionDateBetween(LocalDate startDate, LocalDate endDate);
+
+    @Query("""
+        SELECT DISTINCT p FROM Production p
+        LEFT JOIN FETCH p.items
+        WHERE p.recipe.id = :recipeId
+        ORDER BY p.id
+        """)
+    List<Production> findByRecipeIdWithItems(Long recipeId);
+
     @Query("""
     SELECT COALESCE(SUM(p.producedQuantity), 0)
     FROM Production p

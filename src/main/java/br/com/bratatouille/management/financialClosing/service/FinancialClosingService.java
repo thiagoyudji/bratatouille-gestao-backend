@@ -1,5 +1,6 @@
 package br.com.bratatouille.management.financialClosing.service;
 
+import br.com.bratatouille.management.cost.service.OverheadRateService;
 import br.com.bratatouille.management.financial.service.FinancialService;
 import br.com.bratatouille.management.financialClosing.entity.FinancialClosing;
 import br.com.bratatouille.management.financialClosing.repository.FinancialClosingRepository;
@@ -18,15 +19,18 @@ public class FinancialClosingService {
     private final FinancialService financialService;
     private final FinancialClosingRepository repository;
     private final ObjectMapper objectMapper;
+    private final OverheadRateService overheadRateService;
 
     public FinancialClosingService(
             FinancialService financialService,
             FinancialClosingRepository repository,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            OverheadRateService overheadRateService
     ) {
         this.financialService = financialService;
         this.repository = repository;
         this.objectMapper = objectMapper;
+        this.overheadRateService = overheadRateService;
     }
 
     @Transactional
@@ -36,6 +40,12 @@ public class FinancialClosingService {
         if (repository.existsOverlapping(startDate, endDate)) {
             throw new IllegalArgumentException("period already closed or overlapping");
         }
+
+        // PR-B rule 2: closing the period records the month's general costs
+        // on each production of the period (rate x pots). This is only a
+        // reading of where those costs live per pot — the costs themselves
+        // are already counted once, as operational costs, in the summary.
+        overheadRateService.allocateMonthlyOverhead(startDate, endDate);
 
         FinancialSummaryResponse summary =
                 financialService.getFinancialSummaryByPeriod(startDate, endDate);

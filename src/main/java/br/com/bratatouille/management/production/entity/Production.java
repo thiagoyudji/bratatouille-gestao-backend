@@ -39,6 +39,11 @@ public class Production {
     @Column(nullable = false, precision = 19, scale = 6)
     private BigDecimal unitCost;
 
+    // General costs of the production month allocated at closing (PR-B rule 2).
+    // Null until the month is closed; never part of totalSpent (no double count).
+    @Column(name = "allocated_overhead_cost", precision = 19, scale = 2)
+    private BigDecimal allocatedOverheadCost;
+
     @CreationTimestamp
     private LocalDateTime createdAt;
 
@@ -162,6 +167,42 @@ public class Production {
 
     public BigDecimal getUnitCost() {
         return unitCost;
+    }
+
+    public BigDecimal getAllocatedOverheadCost() {
+        return allocatedOverheadCost;
+    }
+
+    /** Real unit cost once the month closing allocated the general costs. */
+    public BigDecimal getRealUnitCost() {
+        BigDecimal realTotal = totalCost.add(
+                allocatedOverheadCost == null ? BigDecimal.ZERO : allocatedOverheadCost);
+        return realTotal.divide(producedQuantity, 6, RoundingMode.HALF_UP);
+    }
+
+    public void applyAllocatedOverhead(BigDecimal allocatedOverheadCost) {
+        if (allocatedOverheadCost == null || allocatedOverheadCost.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("allocatedOverheadCost cannot be negative");
+        }
+        this.allocatedOverheadCost = MoneyUtils.normalize(allocatedOverheadCost);
+    }
+
+    /**
+     * Recomputes total/unit cost from the items after their real lot costs
+     * were recorded (PR-B: production cost is the sum of the lot drains).
+     */
+    public void recalculateCostsFromItems() {
+        this.totalCost = MoneyUtils.normalize(
+                this.items.stream()
+                        .map(br.com.bratatouille.management.production.entity.ProductionItem::getTotalCost)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)
+        );
+        this.unitCost = this.totalCost.divide(producedQuantity, 6, RoundingMode.HALF_UP);
+    }
+
+    public boolean isCostIncomplete() {
+        return this.items.stream()
+                .anyMatch(br.com.bratatouille.management.production.entity.ProductionItem::isCostIncomplete);
     }
 
     public LocalDateTime getCreatedAt() {

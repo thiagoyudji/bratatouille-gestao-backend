@@ -40,6 +40,11 @@ public class ProductionItem {
     @Column(nullable = false, precision = 19, scale = 6)
     private BigDecimal totalCost;
 
+    // True when lots did not fully cover the consumed quantity (PR-B rule 1):
+    // the uncovered part is signalled here instead of disguised as zero cost.
+    @Column(nullable = false)
+    private boolean costIncomplete;
+
     protected ProductionItem() {
     }
 
@@ -153,5 +158,22 @@ public class ProductionItem {
 
     public BigDecimal getTotalCost() {
         return totalCost;
+    }
+
+    public boolean isCostIncomplete() {
+        return costIncomplete;
+    }
+
+    /** Records the real cost drained from the stock lots for this item. */
+    public void recordLotCost(BigDecimal unitCost, BigDecimal totalCost, boolean costIncomplete) {
+        if (unitCost == null || unitCost.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("unitCost cannot be negative");
+        }
+        if (totalCost == null || totalCost.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("totalCost cannot be negative");
+        }
+        this.unitCost = unitCost;
+        this.totalCost = totalCost;
+        this.costIncomplete = costIncomplete;
     }
 }

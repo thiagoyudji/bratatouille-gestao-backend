@@ -24,6 +24,8 @@ public class ProductionMapper {
         response.setProducedQuantity(production.getProducedQuantity());
         response.setTotalCost(production.getTotalCost());
         response.setUnitCost(production.getUnitCost());
+        response.setAllocatedOverheadCost(production.getAllocatedOverheadCost());
+        response.setCostIncomplete(production.isCostIncomplete());
 
         Lot lot = production.getLot();
 
@@ -55,6 +57,7 @@ public class ProductionMapper {
         response.setYieldPercentage(item.getYieldPercentage());
         response.setUnitCost(item.getUnitCost());
         response.setTotalCost(item.getTotalCost());
+        response.setCostIncomplete(item.isCostIncomplete());
 
         return response;
     }

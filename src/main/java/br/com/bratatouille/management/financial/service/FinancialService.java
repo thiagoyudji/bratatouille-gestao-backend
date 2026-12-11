@@ -24,6 +24,9 @@ import br.com.bratatouille.management.purchase.entity.PurchasePayerType;
 import br.com.bratatouille.management.purchase.entity.PurchaseSplit;
 import br.com.bratatouille.management.production.repository.ProductionRepository;
 import br.com.bratatouille.management.purchase.repository.PurchaseRepository;
+import br.com.bratatouille.management.sales.entity.SalesOrder;
+import br.com.bratatouille.management.sales.entity.SalesPaymentStatus;
+import br.com.bratatouille.management.sales.repository.SalesOrderRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,6 +45,7 @@ public class FinancialService {
     private final PartnerRepository partnerRepository;
     private final FinancialMapper financialMapper;
     private final FinancialSettlementCalculator settlementCalculator;
+    private final SalesOrderRepository salesOrderRepository;
 
     public FinancialService(
             PurchaseRepository purchaseRepository,
@@ -49,7 +53,8 @@ public class FinancialService {
             ProductionRepository productionRepository,
             PartnerRepository partnerRepository,
             FinancialMapper financialMapper,
-            FinancialSettlementCalculator settlementCalculator
+            FinancialSettlementCalculator settlementCalculator,
+            SalesOrderRepository salesOrderRepository
     ) {
         this.purchaseRepository = purchaseRepository;
         this.operationalCostRepository = operationalCostRepository;
@@ -57,6 +62,7 @@ public class FinancialService {
         this.partnerRepository = partnerRepository;
         this.financialMapper = financialMapper;
         this.settlementCalculator = settlementCalculator;
+        this.salesOrderRepository = salesOrderRepository;
     }
 
     @Transactional(readOnly = true)
@@ -154,6 +160,16 @@ public class FinancialService {
             return;
         }
 
+        // Reimbursement model (PR-B rule 5): the settlement only sees
+        // purchases converted into a split. A pending purchase is a debt of
+        // the company to the partner who paid — not a debt between partners —
+        // and a reimbursed purchase is settled with the company. This is also
+        // the input of the PR-A net-zero assertion: credits/debits are born
+        // only from conversions, so the assertion keeps holding.
+        if (!purchase.isSettledDivision()) {
+            return;
+        }
+
         if (purchase.getPaidBy() != null) {
             getOrCreateAccumulator(accumulators, purchase.getPaidBy())
                     .addCredit(purchase.getTotalAmount());
@@ -247,14 +263,68 @@ public class FinancialService {
                 productionRepository.sumTotalCostByProductionDateBetween(startDate, endDate)
         );
 
+        // Revenue (PR-B rule 4): approved sales of the period, from the same
+        // source/query the sales report already uses. Pending sales never
+        // count as revenue.
+        BigDecimal totalRevenue = MoneyUtils.normalize(
+                salesOrderRepository.sumTotalAmountBetween(startDate, endDate, SalesPaymentStatus.APPROVED)
+        );
+
+        BigDecimal totalSpent = MoneyUtils.normalize(totalPurchases.add(totalOperationalCosts));
+
+        BigDecimal purchasesPaidByCompany = MoneyUtils.normalize(
+                purchases.stream()
+                        .filter(purchase -> purchase.getPayerType() == PurchasePayerType.BRATATOUILLE)
+                        .map(Purchase::getTotalAmount)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)
+        );
+        BigDecimal purchasesPaidByPartners = MoneyUtils.normalize(
+                purchases.stream()
+                        .filter(purchase -> purchase.getPayerType() == PurchasePayerType.PARTNER)
+                        .map(Purchase::getTotalAmount)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)
+        );
+
+        // What the company still owes partners at the end of the period:
+        // every partner purchase up to endDate that is still pending, net of
+        // the paybacks registered up to endDate.
+        List<Purchase> pendingPurchases = purchaseRepository.findAll()
+                .stream()
+                .filter(purchase -> !purchase.getPurchaseDate().isAfter(endDate))
+                .filter(Purchase::isPendingReimbursement)
+                .filter(purchase -> purchase.getPendingReimbursementAmountAt(endDate)
+                        .compareTo(BigDecimal.ZERO) > 0)
+                .sorted(Comparator.comparing(Purchase::getPurchaseDate).thenComparing(Purchase::getId))
+                .toList();
+        BigDecimal totalPendingReimbursements = MoneyUtils.normalize(
+                pendingPurchases.stream()
+                        .map(purchase -> purchase.getPendingReimbursementAmountAt(endDate))
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)
+        );
+
         FinancialSummaryResponse response = new FinancialSummaryResponse();
 
         response.setStartDate(startDate);
         response.setEndDate(endDate);
+        response.setTotalRevenue(totalRevenue);
         response.setTotalPurchases(totalPurchases);
         response.setTotalOperationalCosts(totalOperationalCosts);
-        response.setTotalSpent(MoneyUtils.normalize(totalPurchases.add(totalOperationalCosts)));
+        response.setTotalSpent(totalSpent);
+        // Result of the period: money in minus money out. Production costs
+        // and the overhead allocation stay out of totalSpent on purpose —
+        // the inputs were already counted when bought (no double count).
+        // Reimbursements and conversions never change the result either:
+        // the expense was the purchase, in its own month.
+        response.setTotalResult(MoneyUtils.normalize(totalRevenue.subtract(totalSpent)));
         response.setTotalProductionCosts(totalProductionCosts);
+        response.setPurchasesPaidByCompany(purchasesPaidByCompany);
+        response.setPurchasesPaidByPartners(purchasesPaidByPartners);
+        response.setTotalPendingReimbursements(totalPendingReimbursements);
+        response.setPendingReimbursements(
+                pendingPurchases.stream()
+                        .map(purchase -> financialMapper.toPendingReimbursementResponse(purchase, endDate))
+                        .toList()
+        );
 
         response.setPartners(
                 calculatePartnerSummaries(purchases, operationalCosts)
@@ -287,6 +357,11 @@ public class FinancialService {
             // applyPurchaseToBalances — a Bratatouille-paid purchase moves no
             // partner's paid/owed totals; payload splits are ignored here too.
             if (purchase.getPayerType() == PurchasePayerType.BRATATOUILLE) {
+                return;
+            }
+            // Same scoping as the balances: only converted divisions move a
+            // partner's paid/owed totals (PR-B rule 5).
+            if (!purchase.isSettledDivision()) {
                 return;
             }
             if (purchase.getPaidBy() != null) {
@@ -337,6 +412,9 @@ public class FinancialService {
         operationalCostRepository.findByCostDateBetween(startDate, endDate)
                 .forEach(operationalCost -> entries.add(toOperationalCostCashFlowEntry(operationalCost)));
 
+        salesOrderRepository.findBySaleDateBetweenAndPaymentStatus(startDate, endDate, SalesPaymentStatus.APPROVED)
+                .forEach(salesOrder -> entries.add(toSaleCashFlowEntry(salesOrder)));
+
         entries.sort(
                 Comparator.comparing(CashFlowEntryResponse::getDate)
                         .thenComparing(e -> e.getDirection() == CashFlowEntryResponse.DirectionEnum.OUT ? 0 : 1)
@@ -376,10 +454,26 @@ public class FinancialService {
     private BigDecimal calculateOpeningBalance(LocalDate startDate) {
         BigDecimal purchaseBefore = purchaseRepository.sumTotalAmountBefore(startDate);
         BigDecimal operationalBefore = operationalCostRepository.sumAmountBefore(startDate);
+        // Past approved sales are money in, so they are part of the opening
+        // balance by the same account (PR-B rule 4).
+        BigDecimal salesBefore = salesOrderRepository.sumTotalAmountBefore(startDate, SalesPaymentStatus.APPROVED);
 
         BigDecimal totalOut = MoneyUtils.normalize(purchaseBefore.add(operationalBefore));
 
-        return totalOut.negate();
+        return MoneyUtils.normalize(salesBefore.subtract(totalOut));
+    }
+
+    private CashFlowEntryResponse toSaleCashFlowEntry(SalesOrder salesOrder) {
+        CashFlowEntryResponse response = new CashFlowEntryResponse();
+
+        response.setDate(salesOrder.getSaleDate());
+        response.setType(CashFlowEntryResponse.TypeEnum.SALE);
+        response.setSourceId(salesOrder.getId());
+        response.setDescription("Sale - " + salesOrder.getCustomerName());
+        response.setAmount(MoneyUtils.normalize(salesOrder.getTotalAmount()));
+        response.setDirection(CashFlowEntryResponse.DirectionEnum.IN);
+
+        return response;
     }
 
     private CashFlowEntryResponse toPurchaseCashFlowEntry(Purchase purchase) {

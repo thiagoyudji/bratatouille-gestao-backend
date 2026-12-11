@@ -514,11 +514,8 @@ class ProductionServiceIT {
         purchaseItem.setTotalValue(totalValue);
         request.setItems(List.of(purchaseItem));
 
-        PurchaseSplitRequest split = new PurchaseSplitRequest();
-        split.setPartnerId(payer.getId());
-        split.setPercentage(new BigDecimal("100.00"));
-        request.setSplits(List.of(split));
-
+        // PR-B: a partner purchase is born as a pending reimbursement,
+        // without splits; the seed only needs the stock entry.
         purchaseService.create(request);
     }
 
@@ -535,11 +532,8 @@ class ProductionServiceIT {
         purchaseItem.setTotalValue(totalValue);
         request.setItems(List.of(purchaseItem));
 
-        PurchaseSplitRequest split = new PurchaseSplitRequest();
-        split.setPartnerId(payer.getId());
-        split.setPercentage(new BigDecimal("100.00"));
-        request.setSplits(List.of(split));
-
+        // PR-B: a partner purchase is born as a pending reimbursement,
+        // without splits; the seed only needs the stock entry.
         purchaseService.create(request);
     }
 }
