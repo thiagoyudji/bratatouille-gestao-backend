@@ -1,0 +1,33 @@
+name: Ops - Acesso Gestao
+
+on:
+  workflow_dispatch:
+
+jobs:
+  acesso:
+    runs-on: ubuntu-latest
+    steps:
+      - name: ssh-agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Acesso local
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -o StrictHostKeyChecking=no $VPS_USER@$VPS_HOST 'bash -s' <<'REMOTE'
+          set +e
+          cd /opt/stacks/gestao
+          if [ -f docker-compose.override.yml ]; then
+            echo "OVERRIDE_CRIADO: ja existia"
+          else
+            printf 'services:\n  backend:\n    ports:\n      - "127.0.0.1:18080:8080"\n' > docker-compose.override.yml
+            echo "OVERRIDE_CRIADO: sim"
+          fi
+          docker compose up -d backend < /dev/null
+          sleep 12
+          echo "PS_BACKEND: $(docker ps -a --filter name=gestao-backend-1 --format '{{.Status}} | {{.Ports}}' < /dev/null)"
+          echo "ACESSO_LOCAL_HTTP: $(curl -s -o /dev/null -w '%{http_code}' --max-time 15 http://127.0.0.1:18080/health)"
+          echo "FIM_ACESSO"
+          REMOTE
