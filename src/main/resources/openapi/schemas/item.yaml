@@ -5,8 +5,6 @@ CreateItemRequest:
     - name
     - type
     - baseUnit
-    - pricePf
-    - pricePj
   example:
     name: Pão de queijo
     type: FINISHED_PRODUCT
@@ -32,10 +30,10 @@ CreateItemRequest:
       type: number
     pricePf:
       type: number
-      description: Campo legado; preços devem ser definidos no estoque fake.
+      description: Campo legado; preços devem ser definidos no estoque fake. Obrigatório no cadastro apenas para FINISHED_PRODUCT (regra do serviço); INGREDIENT e PACKAGING nascem sem preço.
     pricePj:
       type: number
-      description: Campo legado; preços devem ser definidos no estoque fake.
+      description: Campo legado; preços devem ser definidos no estoque fake. Obrigatório no cadastro apenas para FINISHED_PRODUCT (regra do serviço); INGREDIENT e PACKAGING nascem sem preço.
     yieldPercentage:
       type: number
       nullable: true
