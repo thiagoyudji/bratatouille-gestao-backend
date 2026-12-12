@@ -18,15 +18,10 @@ jobs:
         run: |
           ssh -o StrictHostKeyChecking=no $VPS_USER@$VPS_HOST 'bash -s' <<'REMOTE'
           set +e
-          cd /opt/stacks/gestao
-          printf 'services:\n  backend:\n    ports:\n      - "127.0.0.1:18080:8080"\n  frontend:\n    ports:\n      - "127.0.0.1:13080:80"\n' > docker-compose.override.yml
-          echo "OVERRIDE_OK: $(grep -c '127.0.0.1' docker-compose.override.yml)"
-          docker compose up -d frontend < /dev/null
-          sleep 6
-          echo "PS_FRONTEND: $(docker ps -a --filter name=gestao-frontend-1 --format '{{.Status}} | {{.Ports}}' < /dev/null)"
-          echo "FRONT_HTTP: $(curl -s -o /dev/null -w '%{http_code}' --max-time 15 http://127.0.0.1:13080/)"
-          JS=$(curl -s --max-time 15 http://127.0.0.1:13080/ | grep -o 'assets/[^"]*\.js' | head -1)
-          echo "JS_ASSET: $JS"
-          echo "URL_EMBUTIDA: $(curl -s --max-time 20 http://127.0.0.1:13080/$JS | grep -c '127.0.0.1:18080')"
+          echo "IMAGEM_FRONT: $(docker inspect -f '{{.Config.Image}}' gestao-frontend-1 < /dev/null)"
+          echo "GREP_18080: $(docker exec gestao-frontend-1 sh -c "grep -rl '18080' /usr/share/nginx/html/ 2>/dev/null | head -3" < /dev/null)"
+          echo "GREP_18080_SPLIT: $(docker exec gestao-frontend-1 sh -c "grep -rl '127.0.0.1' /usr/share/nginx/html/ 2>/dev/null | head -3" < /dev/null)"
+          echo "GREP_ERRO: $(docker exec gestao-frontend-1 sh -c "grep -rl 'VITE_API_BASE_URL' /usr/share/nginx/html/ 2>/dev/null | head -3" < /dev/null)"
+          echo "GREP_ONRENDER: $(docker exec gestao-frontend-1 sh -c "grep -rl 'onrender' /usr/share/nginx/html/ 2>/dev/null | head -3" < /dev/null)"
           echo "FIM_ACESSO"
           REMOTE
