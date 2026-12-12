@@ -68,6 +68,9 @@ public class ItemService {
                 request.getPricePf(),
                 request.getPricePj()
         );
+        if (request.getYieldPercentage() != null) {
+            item.changeYieldPercentage(request.getYieldPercentage());
+        }
 
         Item saved = itemRepository.save(item);
 
@@ -127,6 +130,11 @@ public class ItemService {
                 mergedPricePf,
                 mergedPricePj
         );
+        // An absent yield in the request means "keep the current one",
+        // following the same merge rule as the prices above.
+        if (request.getYieldPercentage() != null) {
+            item.changeYieldPercentage(request.getYieldPercentage());
+        }
 
         Item saved = itemRepository.save(item);
 

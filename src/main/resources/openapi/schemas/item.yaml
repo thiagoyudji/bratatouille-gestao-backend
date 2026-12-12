@@ -34,6 +34,10 @@ CreateItemRequest:
     pricePj:
       type: number
       description: Campo legado; preços devem ser definidos no estoque fake. Obrigatório no cadastro apenas para FINISHED_PRODUCT (regra do serviço); INGREDIENT e PACKAGING nascem sem preço.
+    yieldPercentage:
+      type: number
+      nullable: true
+      description: Fração aproveitável do item comprado, depois de limpar/descascar (0,8 = 80%). Usada no planejamento de produção para calcular a quantidade bruta a comprar. Vazio conta como 1 (sem perda).
 
 UpdateItemRequest:
   type: object
@@ -52,6 +56,10 @@ UpdateItemRequest:
     pricePj:
       type: number
       description: Campo legado opcional; preço PJ deve ser definido no estoque fake.
+    yieldPercentage:
+      type: number
+      nullable: true
+      description: Fração aproveitável do item comprado (0,8 = 80%). Vazio mantém o valor atual.
     active:
       type: boolean
 
@@ -88,6 +96,11 @@ ItemResponse:
     pricePj:
       type: number
       example: 15.9
+    yieldPercentage:
+      type: number
+      nullable: true
+      example: 0.8
+      description: Fração aproveitável do item comprado (0,8 = 80%). Nulo conta como 1 (sem perda) no planejamento.
     createdAt:
       type: string
       format: date-time
