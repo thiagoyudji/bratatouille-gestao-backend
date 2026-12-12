@@ -232,4 +232,58 @@ class ItemServiceIT {
         assertNull(updated.getPricePf());
         assertNull(updated.getPricePj());
     }
+
+    @Test
+    void createWithYieldPercentagePersistsIt() {
+        CreateItemRequest request = new CreateItemRequest();
+        request.setName("Yield olive");
+        request.setType(CreateItemRequest.TypeEnum.INGREDIENT);
+        request.setBaseUnit(CreateItemRequest.BaseUnitEnum.G);
+        request.setPricePf(new BigDecimal("18.50"));
+        request.setPricePj(new BigDecimal("24.90"));
+        request.setYieldPercentage(new BigDecimal("0.8"));
+
+        ItemResponse created = itemService.create(request);
+
+        assertEquals(0, new BigDecimal("0.8").compareTo(created.getYieldPercentage()));
+        assertEquals(0, new BigDecimal("0.8").compareTo(
+                itemService.findById(created.getId()).getYieldPercentage()));
+    }
+
+    @Test
+    void createRejectsYieldPercentageOutOfRange() {
+        CreateItemRequest zero = new CreateItemRequest();
+        zero.setName("Zero yield olive");
+        zero.setType(CreateItemRequest.TypeEnum.INGREDIENT);
+        zero.setBaseUnit(CreateItemRequest.BaseUnitEnum.G);
+        zero.setPricePf(new BigDecimal("18.50"));
+        zero.setPricePj(new BigDecimal("24.90"));
+        zero.setYieldPercentage(BigDecimal.ZERO);
+        assertThrows(IllegalArgumentException.class, () -> itemService.create(zero));
+
+        CreateItemRequest aboveOne = new CreateItemRequest();
+        aboveOne.setName("Impossible yield olive");
+        aboveOne.setType(CreateItemRequest.TypeEnum.INGREDIENT);
+        aboveOne.setBaseUnit(CreateItemRequest.BaseUnitEnum.G);
+        aboveOne.setPricePf(new BigDecimal("18.50"));
+        aboveOne.setPricePj(new BigDecimal("24.90"));
+        aboveOne.setYieldPercentage(new BigDecimal("1.5"));
+        assertThrows(IllegalArgumentException.class, () -> itemService.create(aboveOne));
+    }
+
+    @Test
+    void updateChangesYieldPercentageAndKeepsItWhenAbsent() {
+        Item item = savePriceLessItem("Yield-updatable olive", ItemType.INGREDIENT);
+
+        UpdateItemRequest withYield = new UpdateItemRequest();
+        withYield.setName("Yield-updatable olive");
+        withYield.setYieldPercentage(new BigDecimal("0.75"));
+        ItemResponse updated = itemService.update(item.getId(), withYield);
+        assertEquals(0, new BigDecimal("0.75").compareTo(updated.getYieldPercentage()));
+
+        UpdateItemRequest withoutYield = new UpdateItemRequest();
+        withoutYield.setName("Yield-updatable olive");
+        ItemResponse kept = itemService.update(item.getId(), withoutYield);
+        assertEquals(0, new BigDecimal("0.75").compareTo(kept.getYieldPercentage()));
+    }
 }

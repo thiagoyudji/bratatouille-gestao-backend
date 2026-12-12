@@ -11,12 +11,16 @@ ProductionSimulationItemResponse:
       enum: [INGREDIENT, PACKAGING]
     requiredQuantity:
       type: number
+      description: Gross quantity that must be on hand — the usable need grossed up by the item yield (what has to be bought so the usable part survives cleaning/peeling).
     usableQuantity:
       type: number
+      description: Net quantity the recipe actually uses, after the loss.
     lossQuantity:
       type: number
+      description: Gross minus usable — the expected loss from cleaning/peeling.
     yieldPercentage:
       type: number
+      description: Registered usable fraction of the item (1 = no loss). Null yield on the item counts as 1.
     currentStock:
       type: number
     missingQuantity:
@@ -64,10 +68,59 @@ ProductionSimulationResponse:
       type: string
       nullable: true
       description: Explanation of incomplete estimates, especially when recipe yield is unknown.
+    anchorItemId:
+      type: integer
+      format: int64
+      nullable: true
+      description: Anchor ingredient of an anchor simulation — the single ingredient the whole recipe was scaled from. Null in other modes.
+    anchorItemName:
+      type: string
+      nullable: true
+      description: Name of the anchor ingredient.
+    anchorQuantity:
+      type: number
+      nullable: true
+      description: Quantity informed for the anchor ingredient, in the item base unit.
+    batchPercentage:
+      type: number
+      nullable: true
+      description: The anchor quantity as a percentage of one recipe batch (e.g. 20 means the anchor covers 20% of a batch).
+    estimatedCostPerPot:
+      type: number
+      nullable: true
+      description: Estimated total cost divided by the estimated pots. Null when the pot count is unknown.
+    purchaseItems:
+      type: array
+      description: Shopping list of the shortages only — what is missing, in gross quantities to buy, with estimated values.
+      items:
+        $ref: '#/ProductionSimulationPurchaseItemResponse'
     items:
       type: array
       items:
         $ref: '#/ProductionSimulationItemResponse'
+
+ProductionSimulationPurchaseItemResponse:
+  type: object
+  properties:
+    itemId:
+      type: integer
+      format: int64
+    itemName:
+      type: string
+    quantity:
+      type: number
+      description: Gross quantity to buy (the shortage, already grossed up by the item yield).
+    unitCost:
+      type: number
+      nullable: true
+      description: The highest price ever paid for this item (ceiling estimate). Null when the item was never bought.
+    totalCost:
+      type: number
+      nullable: true
+      description: Estimated cost of buying the shortage. Null when the item has no price reference.
+    noPriceReference:
+      type: boolean
+      description: True when the item was never bought, so there is no price reference for it.
 ProductionSimulationRequest:
   type: object
   required:
@@ -80,6 +133,15 @@ ProductionSimulationRequest:
       type: number
       nullable: true
       description: Optional planned number of finished pots; used to estimate packaging without inferring recipe yield.
+    anchorItemId:
+      type: integer
+      format: int64
+      nullable: true
+      description: Anchor mode — a single ingredient of the recipe to scale the whole recipe from. Cannot be combined with inputs or plannedFinishedQuantity.
+    anchorQuantity:
+      type: number
+      nullable: true
+      description: How much of the anchor ingredient is available, in the item base unit. Required together with anchorItemId.
     inputs:
       type: array
       description: Optional when plannedFinishedQuantity is supplied to plan from target pots.

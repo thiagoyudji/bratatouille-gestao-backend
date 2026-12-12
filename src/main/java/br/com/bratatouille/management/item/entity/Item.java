@@ -38,6 +38,15 @@ public class Item {
     @Column(precision = 19, scale = 6)
     private BigDecimal pricePj;
 
+    /**
+     * Registered usable fraction of the bought quantity, after
+     * cleaning/peeling (0.8 = 80% survives). Null means no loss (counts
+     * as 1 in planning). Used by the production simulation to gross up
+     * the purchase need; it does not change stock or production records.
+     */
+    @Column(precision = 19, scale = 6)
+    private BigDecimal yieldPercentage;
+
     @CreationTimestamp
     private LocalDateTime createdAt;
 
@@ -164,6 +173,20 @@ public class Item {
         return value == null ? null : MoneyUtils.normalize(value);
     }
 
+    /**
+     * Registers (or replaces) the item yield. A yield is a fraction of
+     * what is bought that survives cleaning/peeling, so it must be in
+     * (0, 1]. Null clears the registration back to "no loss".
+     */
+    public void changeYieldPercentage(BigDecimal yieldPercentage) {
+        if (yieldPercentage != null
+                && (yieldPercentage.compareTo(BigDecimal.ZERO) <= 0
+                || yieldPercentage.compareTo(BigDecimal.ONE) > 0)) {
+            throw new IllegalArgumentException("yieldPercentage must be greater than zero and at most 1");
+        }
+        this.yieldPercentage = yieldPercentage;
+    }
+
     public Long getId() {
         return id;
     }
@@ -198,6 +221,10 @@ public class Item {
 
     public BigDecimal getPricePj() {
         return pricePj;
+    }
+
+    public BigDecimal getYieldPercentage() {
+        return yieldPercentage;
     }
 
     public LocalDateTime getCreatedAt() {

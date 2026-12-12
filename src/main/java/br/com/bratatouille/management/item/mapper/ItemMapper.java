@@ -21,6 +21,7 @@ public class ItemMapper {
         response.setCriticalStockThreshold(item.getCriticalStockThreshold());
         response.setPricePf(item.getPricePf());
         response.setPricePj(item.getPricePj());
+        response.setYieldPercentage(item.getYieldPercentage());
 
         response.setCreatedAt(ApiResponseMapperSupport.toUtc(item.getCreatedAt()));
         response.setUpdatedAt(ApiResponseMapperSupport.toUtc(item.getUpdatedAt()));
