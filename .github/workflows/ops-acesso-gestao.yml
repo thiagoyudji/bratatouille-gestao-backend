@@ -18,10 +18,15 @@ jobs:
         run: |
           ssh -o StrictHostKeyChecking=no $VPS_USER@$VPS_HOST 'bash -s' <<'REMOTE'
           set +e
-          echo "IMAGEM_FRONT: $(docker inspect -f '{{.Config.Image}}' gestao-frontend-1 < /dev/null)"
+          cd /opt/stacks/gestao
+          echo "CRIADA_ANTES: $(docker image inspect -f '{{.Created}}' ghcr.io/thiagoyudji/bratatouille-gestao-frontend:latest < /dev/null)"
+          docker compose pull frontend < /dev/null > /dev/null 2>&1
+          echo "PULL_OK: $?"
+          docker compose up -d frontend < /dev/null
+          sleep 6
+          echo "CRIADA_DEPOIS: $(docker image inspect -f '{{.Created}}' ghcr.io/thiagoyudji/bratatouille-gestao-frontend:latest < /dev/null)"
+          echo "LISTA_ASSETS: $(docker exec gestao-frontend-1 sh -c 'ls /usr/share/nginx/html/assets/ | head -8' < /dev/null)"
           echo "GREP_18080: $(docker exec gestao-frontend-1 sh -c "grep -rl '18080' /usr/share/nginx/html/ 2>/dev/null | head -3" < /dev/null)"
-          echo "GREP_18080_SPLIT: $(docker exec gestao-frontend-1 sh -c "grep -rl '127.0.0.1' /usr/share/nginx/html/ 2>/dev/null | head -3" < /dev/null)"
           echo "GREP_ERRO: $(docker exec gestao-frontend-1 sh -c "grep -rl 'VITE_API_BASE_URL' /usr/share/nginx/html/ 2>/dev/null | head -3" < /dev/null)"
-          echo "GREP_ONRENDER: $(docker exec gestao-frontend-1 sh -c "grep -rl 'onrender' /usr/share/nginx/html/ 2>/dev/null | head -3" < /dev/null)"
           echo "FIM_ACESSO"
           REMOTE
