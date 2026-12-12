@@ -18,8 +18,12 @@ jobs:
         run: |
           ssh -o StrictHostKeyChecking=no $VPS_USER@$VPS_HOST 'bash -s' <<'REMOTE'
           set +e
-          echo "PS_BACKEND: $(docker ps -a --filter name=gestao-backend-1 --format '{{.Status}} | {{.Ports}}' < /dev/null)"
-          echo "ESTADO_BACKEND: $(docker inspect -f 'status={{.State.Status}} restarts={{.RestartCount}}' gestao-backend-1 < /dev/null)"
+          cd /opt/stacks/gestao
+          echo "IMAGEM_CONTAINER: $(docker inspect -f '{{.Config.Image}}' gestao-backend-1 < /dev/null)"
+          echo "ESTADO_BACKEND: $(docker inspect -f 'status={{.State.Status}} restarts={{.RestartCount}} iniciado={{.State.StartedAt}}' gestao-backend-1 < /dev/null)"
+          echo "FLYWAY_INICIO"
+          docker compose exec -T db psql -q -t -A -U gestao -d bratatouille_management -c "SELECT version || ' | ' || description || ' | ' || success FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 3;" < /dev/null
+          echo "FLYWAY_FIM"
           echo "ACESSO_LOCAL_HTTP: $(curl -s -o /dev/null -w '%{http_code}' --max-time 15 http://127.0.0.1:18080/health)"
           echo "FIM_DIAG"
           REMOTE
