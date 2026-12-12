@@ -1,10 +1,10 @@
 package br.com.bratatouille.management.partner.mapper;
 
+import br.com.bratatouille.management.common.mapper.ApiResponseMapperSupport;
 import br.com.bratatouille.management.generated.model.PartnerResponse;
 import br.com.bratatouille.management.partner.entity.Partner;
 import org.springframework.stereotype.Component;
 
-import java.time.ZoneOffset;
 import java.util.stream.Collectors;
 
 @Component
@@ -17,7 +17,7 @@ public class PartnerMapper {
         response.setName(partner.getName());
         response.setActive(partner.getActive());
         response.setDefaultSplitPercentage(partner.getDefaultSplitPercentage());
-        response.setCreatedAt(partner.getCreatedAt().atOffset(ZoneOffset.UTC));
+        response.setCreatedAt(ApiResponseMapperSupport.toUtc(partner.getCreatedAt()));
 
         if (partner.getAuthUser() != null) {
             response.setAuthUserId(partner.getAuthUser().getId());
