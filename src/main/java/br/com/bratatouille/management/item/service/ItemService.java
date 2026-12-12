@@ -33,24 +33,35 @@ public class ItemService {
 
     @Transactional
     public ItemResponse create(CreateItemRequest request) {
-        // Decided rule (Thiago, 2026-12-09): price is required at item
-        // registration — a price-less item silently behaves as R$ 0 and breaks
-        // simulation, production and sale calculations. The only legitimate
-        // zero in the system is cost-side (ZeroCostEntryReason.DONATION), not
-        // an item price. Internal item births keep their own flows (purchase
-        // new-item, recipe output auto-create); the sale flow also rejects
-        // price-less items as a backstop.
-        if (request.getPricePf() == null) {
-            throw new IllegalArgumentException("pricePf is required");
-        }
+        // Decided rule (Thiago, 2026-12-09): a FINISHED PRODUCT must be born
+        // with both sale prices — a price-less finished product silently
+        // behaves as R$ 0 and breaks simulation, production and sale
+        // calculations. The only legitimate zero in the system is cost-side
+        // (ZeroCostEntryReason.DONATION), not an item price.
+        // Ingredients and packaging are different (Thiago, 2026-12-11): the
+        // structural registration — items, packaging and recipes, with no
+        // values — must be loadable before any price exists; their prices
+        // arrive later, through purchases. This matches update(), which has
+        // always been lenient for these types. Internal item births keep
+        // their own flows (purchase new-item keeps its price guard; recipe
+        // outputs are born price-less on purpose and only enter the showcase
+        // once priced); the sale flow also rejects price-less items as a
+        // backstop.
+        ItemType type = ItemType.valueOf(request.getType().name());
 
-        if (request.getPricePj() == null) {
-            throw new IllegalArgumentException("pricePj is required");
+        if (type == ItemType.FINISHED_PRODUCT) {
+            if (request.getPricePf() == null) {
+                throw new IllegalArgumentException("pricePf is required");
+            }
+
+            if (request.getPricePj() == null) {
+                throw new IllegalArgumentException("pricePj is required");
+            }
         }
 
         Item item = new Item(
                 request.getName(),
-                ItemType.valueOf(request.getType().name()),
+                type,
                 UnitType.valueOf(request.getBaseUnit().name()),
                 request.getLowStockThreshold(),
                 request.getCriticalStockThreshold(),
