@@ -2,11 +2,11 @@ package br.com.bratatouille.management.recipe.mapper;
 
 import br.com.bratatouille.management.generated.model.RecipeItemResponse;
 import br.com.bratatouille.management.generated.model.RecipeResponse;
+import br.com.bratatouille.management.common.mapper.ApiResponseMapperSupport;
 import br.com.bratatouille.management.recipe.entity.Recipe;
 import br.com.bratatouille.management.recipe.entity.RecipeItem;
 import org.springframework.stereotype.Component;
 
-import java.time.ZoneOffset;
 
 @Component
 public class RecipeMapper {
@@ -28,8 +28,8 @@ public class RecipeMapper {
                         .toList()
         );
 
-        response.setCreatedAt(recipe.getCreatedAt().atOffset(ZoneOffset.UTC));
-        response.setUpdatedAt(recipe.getUpdatedAt().atOffset(ZoneOffset.UTC));
+        response.setCreatedAt(ApiResponseMapperSupport.toUtc(recipe.getCreatedAt()));
+        response.setUpdatedAt(ApiResponseMapperSupport.toUtc(recipe.getUpdatedAt()));
 
         return response;
     }

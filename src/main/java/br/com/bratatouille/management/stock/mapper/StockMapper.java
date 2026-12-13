@@ -2,13 +2,13 @@ package br.com.bratatouille.management.stock.mapper;
 
 import br.com.bratatouille.management.generated.model.StockMovementResponse;
 import br.com.bratatouille.management.generated.model.StockResponse;
+import br.com.bratatouille.management.common.mapper.ApiResponseMapperSupport;
 import br.com.bratatouille.management.stock.entity.Stock;
 import br.com.bratatouille.management.stock.entity.StockMovement;
 import org.springframework.stereotype.Component;
 import br.com.bratatouille.management.generated.model.StockAlertResponse;
 import br.com.bratatouille.management.stock.domain.StockAlertData;
 
-import java.time.ZoneOffset;
 
 @Component
 public class StockMapper {
@@ -37,7 +37,7 @@ public class StockMapper {
         response.setSourceId(movement.getSourceId());
         response.setQuantity(movement.getQuantity());
         response.setType(StockMovementResponse.TypeEnum.valueOf(movement.getType().name()));
-        response.setCreatedAt(movement.getCreatedAt().atOffset(ZoneOffset.UTC));
+        response.setCreatedAt(ApiResponseMapperSupport.toUtc(movement.getCreatedAt()));
 
         return response;
     }
