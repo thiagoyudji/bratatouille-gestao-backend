@@ -171,6 +171,23 @@ public class SalesOrderService {
         return response;
     }
 
+    /**
+     * Manual payment confirmation for an order created in the dashboard, where
+     * no payment provider webhook will ever arrive (for example, a business
+     * customer that orders now and pays later). Only the payment axis flips to
+     * APPROVED, which is what the sales report, the financial views and the
+     * dashboard already count; stock and fulfillment stay with approve().
+     */
+    @Transactional
+    public SalesOrderResponse confirmPayment(Long id) {
+        SalesOrder salesOrder = salesOrderRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Sales order not found"));
+
+        salesOrder.confirmManualPayment(LocalDateTime.now());
+
+        return salesOrderMapper.toResponse(salesOrderRepository.save(salesOrder));
+    }
+
     private SalesOrderProductionNeedResponse buildProductionNeed(SalesOrderItem orderItem, BigDecimal missing) {
         SalesOrderProductionNeedResponse need = new SalesOrderProductionNeedResponse();
         need.setItemId(orderItem.getItem().getId());

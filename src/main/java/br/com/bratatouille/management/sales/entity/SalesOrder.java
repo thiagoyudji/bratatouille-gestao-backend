@@ -16,6 +16,10 @@ import java.util.List;
 @Table(name = "sales_orders")
 public class SalesOrder {
 
+    public static final String MANUAL_PAYMENT_PROVIDER = "MANUAL";
+
+    private static final String MANUAL_PAYMENT_PROVIDER_STATUS = "PAID";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -259,6 +263,31 @@ public class SalesOrder {
 
         this.fulfillmentStatus = fulfillmentStatus;
         this.approvedAt = approvedAt;
+    }
+
+    /**
+     * Manual payment confirmation for orders whose payment is received outside
+     * the payment provider (dashboard sales, business customers paying later).
+     * Only the payment axis changes here: stock and fulfillment belong to
+     * {@link #approve(SalesFulfillmentStatus, LocalDateTime)}.
+     */
+    public void confirmManualPayment(LocalDateTime paidAt) {
+        if (this.paymentStatus == SalesPaymentStatus.APPROVED) {
+            throw new IllegalStateException("Sales order payment already approved");
+        }
+
+        if (this.paymentStatus != SalesPaymentStatus.PENDING) {
+            throw new IllegalStateException("Sales order payment is already finalized");
+        }
+
+        if (paidAt == null) {
+            throw new IllegalArgumentException("paidAt is required");
+        }
+
+        this.paymentStatus = SalesPaymentStatus.APPROVED;
+        this.paymentProvider = MANUAL_PAYMENT_PROVIDER;
+        this.paymentProviderStatus = MANUAL_PAYMENT_PROVIDER_STATUS;
+        this.paidAt = paidAt;
     }
 
     public String getPaymentProvider() { return paymentProvider; }
