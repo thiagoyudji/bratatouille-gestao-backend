@@ -19,15 +19,14 @@ jobs:
           ssh -o StrictHostKeyChecking=no $VPS_USER@$VPS_HOST 'bash -s' <<'REMOTE'
           set +e
           cd /opt/stacks/gestao
-          if [ -f docker-compose.override.yml ]; then
-            echo "OVERRIDE_CRIADO: ja existia"
-          else
-            printf 'services:\n  backend:\n    ports:\n      - "127.0.0.1:18080:8080"\n' > docker-compose.override.yml
-            echo "OVERRIDE_CRIADO: sim"
-          fi
-          docker compose up -d backend < /dev/null
-          sleep 12
-          echo "PS_BACKEND: $(docker ps -a --filter name=gestao-backend-1 --format '{{.Status}} | {{.Ports}}' < /dev/null)"
-          echo "ACESSO_LOCAL_HTTP: $(curl -s -o /dev/null -w '%{http_code}' --max-time 15 http://127.0.0.1:18080/health)"
+          echo "CRIADA_ANTES: $(docker image inspect -f '{{.Created}}' ghcr.io/thiagoyudji/bratatouille-gestao-frontend:latest < /dev/null)"
+          docker compose pull frontend < /dev/null > /dev/null 2>&1
+          echo "PULL_OK: $?"
+          docker compose up -d frontend < /dev/null
+          sleep 6
+          echo "CRIADA_DEPOIS: $(docker image inspect -f '{{.Created}}' ghcr.io/thiagoyudji/bratatouille-gestao-frontend:latest < /dev/null)"
+          echo "LISTA_ASSETS: $(docker exec gestao-frontend-1 sh -c 'ls /usr/share/nginx/html/assets/ | head -8' < /dev/null)"
+          echo "GREP_18080: $(docker exec gestao-frontend-1 sh -c "grep -rl '18080' /usr/share/nginx/html/ 2>/dev/null | head -3" < /dev/null)"
+          echo "GREP_ERRO: $(docker exec gestao-frontend-1 sh -c "grep -rl 'VITE_API_BASE_URL' /usr/share/nginx/html/ 2>/dev/null | head -3" < /dev/null)"
           echo "FIM_ACESSO"
           REMOTE
