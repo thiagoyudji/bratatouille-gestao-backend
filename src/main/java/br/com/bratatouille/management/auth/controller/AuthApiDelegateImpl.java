@@ -7,6 +7,7 @@ import br.com.bratatouille.management.auth.dto.LoginRequest;
 import br.com.bratatouille.management.auth.dto.RegisterCustomerRequest;
 import br.com.bratatouille.management.auth.entity.UserRole;
 import br.com.bratatouille.management.auth.service.AuthService;
+import br.com.bratatouille.management.common.mapper.ApiResponseMapperSupport;
 import br.com.bratatouille.management.customer.mapper.CustomerContractMapper;
 import br.com.bratatouille.management.generated.api.AuthApiDelegate;
 import br.com.bratatouille.management.generated.model.DashboardUserResponse;
@@ -69,7 +70,7 @@ public class AuthApiDelegateImpl implements AuthApiDelegate {
                         .username(user.getUsername())
                         .role(DashboardUserResponse.RoleEnum.fromValue(user.getRole().name()))
                         .active(user.getActive())
-                        .createdAt(user.getCreatedAt().atOffset(java.time.ZoneOffset.UTC))
+                        .createdAt(ApiResponseMapperSupport.toUtc(user.getCreatedAt()))
         ).toList());
     }
 

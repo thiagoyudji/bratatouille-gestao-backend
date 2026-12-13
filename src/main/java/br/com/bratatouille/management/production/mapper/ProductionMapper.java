@@ -2,12 +2,11 @@ package br.com.bratatouille.management.production.mapper;
 
 import br.com.bratatouille.management.generated.model.ProductionItemResponse;
 import br.com.bratatouille.management.generated.model.ProductionResponse;
+import br.com.bratatouille.management.common.mapper.ApiResponseMapperSupport;
 import br.com.bratatouille.management.lot.entity.Lot;
 import br.com.bratatouille.management.production.entity.Production;
 import br.com.bratatouille.management.production.entity.ProductionItem;
 import org.springframework.stereotype.Component;
-
-import java.time.ZoneOffset;
 
 @Component
 public class ProductionMapper {
@@ -41,7 +40,7 @@ public class ProductionMapper {
                         .toList()
         );
 
-        response.setCreatedAt(production.getCreatedAt().atOffset(ZoneOffset.UTC));
+        response.setCreatedAt(ApiResponseMapperSupport.toUtc(production.getCreatedAt()));
 
         return response;
     }

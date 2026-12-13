@@ -1,10 +1,10 @@
 package br.com.bratatouille.management.lot.mapper;
 
 import br.com.bratatouille.management.generated.model.LotResponse;
+import br.com.bratatouille.management.common.mapper.ApiResponseMapperSupport;
 import br.com.bratatouille.management.lot.entity.Lot;
 import org.springframework.stereotype.Component;
 
-import java.time.ZoneOffset;
 
 @Component
 public class LotMapper {
@@ -19,7 +19,7 @@ public class LotMapper {
         response.setProductionDate(lot.getProductionDate());
         response.setExpirationDate(lot.getExpirationDate());
         response.setQuantity(lot.getQuantity());
-        response.setCreatedAt(lot.getCreatedAt().atOffset(ZoneOffset.UTC));
+        response.setCreatedAt(ApiResponseMapperSupport.toUtc(lot.getCreatedAt()));
 
         return response;
     }
