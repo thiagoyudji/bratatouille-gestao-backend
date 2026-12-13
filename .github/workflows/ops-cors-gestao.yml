@@ -1,0 +1,39 @@
+name: Ops - CORS Gestao
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: ssh-agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Diag CORS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          ssh -o StrictHostKeyChecking=no -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" 'bash -s' <<'REMOTE'
+          set +e
+          cd /opt/stacks/gestao
+          echo "ESTADO_BACKEND: $(docker inspect -f 'status={{.State.Status}} restarts={{.RestartCount}}' gestao-backend-1 < /dev/null)"
+          echo "ESTADO_FRONTEND: $(docker inspect -f 'status={{.State.Status}} restarts={{.RestartCount}}' gestao-frontend-1 < /dev/null)"
+          echo "PORTS_GESTAO_INICIO"
+          docker ps --format '{{.Names}} | {{.Ports}}' | grep -i gestao
+          echo "PORTS_GESTAO_FIM"
+          echo "HEALTH_SEM_ORIGEM: $(curl -s -o /dev/null -w '%{http_code}' -m 10 http://127.0.0.1:18080/health)"
+          echo "PREFLIGHT_INICIO"
+          curl -s -i -m 10 -X OPTIONS http://127.0.0.1:18080/api/auth/dashboard/login -H 'Origin: http://127.0.0.1:13080' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type' | head -15
+          echo "PREFLIGHT_FIM"
+          echo "POST_LOGIN_INICIO"
+          curl -s -i -m 10 -X POST http://127.0.0.1:18080/api/auth/dashboard/login -H 'Origin: http://127.0.0.1:13080' -H 'Content-Type: application/json' -d '{"username":"__probe__","password":"__probe__"}' | head -15
+          echo "POST_LOGIN_FIM"
+          echo "LOG_BACKEND_INICIO"
+          docker compose logs --tail=40 backend 2>/dev/null | grep -i -E 'cors|login|error|exception' | tail -15
+          echo "LOG_BACKEND_FIM"
+          echo "FIM_DIAG_CORS"
+          REMOTE
