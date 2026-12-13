@@ -35,6 +35,11 @@ public class SalesOrderApiDelegateImpl implements SalesOrdersApiDelegate {
     }
 
     @Override
+    public ResponseEntity<SalesOrderResponse> confirmSalesOrderPayment(Long id) {
+        return ResponseEntity.ok(salesOrderService.confirmPayment(id));
+    }
+
+    @Override
     public ResponseEntity<SalesOrderResponse> findSalesOrderById(Long id) {
         return ResponseEntity.ok(salesOrderService.findById(id));
     }

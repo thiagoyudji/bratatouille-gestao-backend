@@ -74,3 +74,24 @@ salesOrderApprove:
           application/json:
             schema:
               $ref: '../schemas/sales-order.yaml#/SalesOrderApprovalResponse'
+salesOrderConfirmPayment:
+  patch:
+    tags:
+      - SalesOrders
+    operationId: confirmSalesOrderPayment
+    summary: Confirm manual payment of a sales order
+    description: Marks a sales order as paid (paymentStatus APPROVED) when the payment was received outside the payment provider, as with dashboard sales and business customers that order now and pay later. Only orders with paymentStatus PENDING can be confirmed. Stock and fulfillment are not changed; they belong to the approve operation.
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    responses:
+      '200':
+        description: Sales order payment confirmed
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/sales-order.yaml#/SalesOrderResponse'
