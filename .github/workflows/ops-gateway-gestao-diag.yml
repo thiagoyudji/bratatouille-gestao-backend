@@ -1,0 +1,37 @@
+name: Ops - Gateway Gestao Diag
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: ssh-agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Diag Gateway
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          ssh -o StrictHostKeyChecking=no -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" 'bash -s' <<'REMOTE'
+          set +e
+          cd /opt/stacks/gestao
+          echo "OVERRIDE_INICIO"
+          cat docker-compose.override.yml 2>/dev/null || echo SEM_OVERRIDE
+          echo "OVERRIDE_FIM"
+          echo "COMPOSE_SERVICOS_INICIO"
+          grep -n -E '^[a-z ]|image:|ports:|- "' docker-compose.yml 2>/dev/null | head -40
+          echo "COMPOSE_SERVICOS_FIM"
+          echo "ENV_IMAGENS_INICIO"
+          grep -h -E 'IMAGE|TAG' .env stack.env 2>/dev/null | head -10
+          echo "ENV_IMAGENS_FIM"
+          echo "IMAGENS_RODANDO_INICIO"
+          docker ps --format '{{.Names}} | {{.Image}} | {{.Ports}}' | grep -i gestao
+          echo "IMAGENS_RODANDO_FIM"
+          echo "REDES_BACKEND: $(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' gestao-backend-1 < /dev/null)"
+          echo "FIM_DIAG_GATEWAY"
+          REMOTE
