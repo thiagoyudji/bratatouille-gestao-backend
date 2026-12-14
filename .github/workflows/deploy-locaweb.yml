@@ -1,5 +1,5 @@
-# NOTA: este repo ja tem deploy-prod.yml -> Render (test + hook). Este arquivo SUBSTITUI esse fluxo na migracao p/ Locaweb.
-# Aplicar como deploy-locaweb.yml e, no corte, desativar/aposentar o deploy-prod.yml para nao deployar nos dois lugares.
+# NOTA: este repo ja tem deploy-prod.yml -> Render (test + hook). Este arquivo SUBSTITUI esse fluxo
+# Aplicar como deploy-locaweb.yml e, no corte, desativar/aposentar o deploy-prod.yml para nao deployar mais no Render.
 # APLICAR EM: thiagoyudji/bratatouille-gestao-backend -> .github/workflows/deploy-locaweb.yml
 # Secrets necessarios (Settings > Secrets and variables > Actions):
 #   VPS_HOST=191.252.113.128  VPS_USER=deploy  VPS_PORT=22
@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -53,14 +53,14 @@ jobs:
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
         run: |
-          ssh -o StrictHostKeyChecking=accept-new -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" \
+          ssh -o StrictHostKeyChecking=no -p $VPS_PORT $VPS_USER@$VPS_HOST \
             "cd /opt/stacks/gestao && IMAGE_TAG=${{ github.sha }} docker compose pull backend && IMAGE_TAG=${{ github.sha }} docker compose up -d backend && docker compose ps backend"
       - name: Healthcheck
         run: |
           for i in $(seq 1 12); do
-            if curl -fsS --max-time 10 "https://api.bratatouille.com.br/actuator/health"; then echo OK; exit 0; fi
+            if curl -fsS http://${{ secrets.VPS_HOST }}/api/health; then echo ok; exit 0; fi
             sleep 10
           done
-          echo "healthcheck falhou: https://api.bratatouille.com.br/actuator/health"; exit 1
+          echo "healthcheck falhou apos 2 min"; exit 1
