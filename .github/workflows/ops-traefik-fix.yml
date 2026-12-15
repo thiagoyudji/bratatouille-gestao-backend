@@ -1,0 +1,46 @@
+name: Ops - Traefik Fix v3
+
+on:
+  workflow_dispatch:
+
+jobs:
+  fix:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - name: Sobe Traefik pra v3 atual e prova a rota Duck
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          command_timeout: 15m
+          script: |
+            set +e
+            cd /opt/stacks/traefik || exit 1
+            cp docker-compose.yml docker-compose.yml.bak-v31
+            sed -i 's|image: traefik:v3.1|image: traefik:v3|' docker-compose.yml
+            echo "IMAGEM_AGORA: $(grep 'image: traefik' docker-compose.yml)"
+            docker compose pull traefik < /dev/null
+            docker compose up -d traefik < /dev/null
+            sleep 10
+            echo "VERSAO_NOVA_INICIO"
+            docker exec traefik-traefik-1 traefik version < /dev/null 2>&1 | head -3
+            docker inspect -f 'IMG={{.Config.Image}} RESTARTS={{.RestartCount}}' traefik-traefik-1 < /dev/null
+            echo "VERSAO_NOVA_FIM"
+            echo "ERROS_API_ANTIGA: $(docker logs --since 4m traefik-traefik-1 < /dev/null 2>&1 | grep -c 'too old')"
+            echo "LOG_TRAEFIK_INICIO"
+            docker logs --since 4m traefik-traefik-1 < /dev/null 2>&1 | grep -iE 'error|acme|duckdns' | tail -12
+            echo "LOG_TRAEFIK_FIM"
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              CODE=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 https://bratatouillegestao.duckdns.org/)
+              echo "TENTATIVA $i HTTPS_RAIZ=$CODE"
+              if [ "$CODE" = "200" ]; then break; fi
+              sleep 10
+            done
+            echo "PROBE_HTTPS_API: $(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 https://bratatouillegestao.duckdns.org/api/actuator/health)"
+            echo "PROBE_HTTP_REDIRECT: $(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 http://bratatouillegestao.duckdns.org/)"
+            echo "PROBE_DOMINIO_OFICIAL: $(curl -sk --resolve gestao.bratatouille.com.br:443:127.0.0.1 -o /dev/null -w '%{http_code}' --max-time 10 https://gestao.bratatouille.com.br/)"
+            echo "PROBE_LOCAL_BACK: $(curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1:18080/actuator/health)"
+            echo "PROBE_LOCAL_FRONT: $(curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1:13080/)"
+            echo "FIM_TRAEFIK_FIX"
