@@ -1,0 +1,38 @@
+name: Ops - Duck Diag Gestao
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - name: Diag rota Duck gestao
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          command_timeout: 10m
+          script: |
+            set +e
+            echo "BACK_ESTADO_INICIO"
+            docker ps --filter name=gestao --format '{{.Names}} {{.Status}}' < /dev/null
+            docker inspect -f 'restarts={{.RestartCount}} started={{.State.StartedAt}}' gestao-backend-1 < /dev/null
+            echo "PROBE_LOCAL_BACK_AGORA: $(curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1:18080/actuator/health)"
+            echo "BACK_ESTADO_FIM"
+            echo "BACK_LOG_INICIO"
+            docker logs --tail 25 gestao-backend-1 < /dev/null 2>&1 | grep -E 'Started|ERROR|Exception|FATAL' | tail -8
+            echo "BACK_LOG_FIM"
+            echo "TRAEFIK_INICIO"
+            TNAME=$(docker ps --format '{{.Names}}' < /dev/null | grep -i traefik | head -1)
+            echo "TRAEFIK_CONTAINER=$TNAME"
+            docker logs --since 30m $TNAME < /dev/null 2>&1 | grep -iE 'duckdns|acme|certificate|error' | tail -30
+            echo "TRAEFIK_FIM"
+            echo "CURL_INICIO"
+            echo "CURL_PUBLICO: $(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 https://bratatouillegestao.duckdns.org/)"
+            echo "CURL_RESOLVE_LOCAL: $(curl -sk --resolve bratatouillegestao.duckdns.org:443:127.0.0.1 -o /dev/null -w '%{http_code}' --max-time 10 https://bratatouillegestao.duckdns.org/)"
+            curl -sv --max-time 10 https://bratatouillegestao.duckdns.org/ < /dev/null 2>&1 | grep -E 'subject:|issuer:|HTTP/' | head -6
+            echo "CURL_FIM"
+            echo "FIM_DUCK_DIAG"
