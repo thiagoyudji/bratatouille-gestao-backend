@@ -1,0 +1,46 @@
+name: Ops - Duck Recon Gestao
+
+on:
+  workflow_dispatch:
+
+jobs:
+  recon:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - name: Recon Duck gestao
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          command_timeout: 10m
+          script: |
+            set +e
+            echo "IMAGENS_E_PORTAS_INICIO"
+            docker inspect -f '{{.Name}} IMG={{.Config.Image}} PORTS={{json .NetworkSettings.Ports}}' gestao-backend-1 gestao-frontend-1 < /dev/null
+            echo "IMAGENS_E_PORTAS_FIM"
+            echo "LABELS_BACKEND_INICIO"
+            docker inspect -f '{{json .Config.Labels}}' gestao-backend-1 < /dev/null | tr ',' '\n' | grep -i traefik
+            echo "LABELS_BACKEND_FIM"
+            echo "LABELS_FRONTEND_INICIO"
+            docker inspect -f '{{json .Config.Labels}}' gestao-frontend-1 < /dev/null | tr ',' '\n' | grep -i traefik
+            echo "LABELS_FRONTEND_FIM"
+            echo "COMPOSE_BASE_INICIO"
+            cat /opt/stacks/gestao/docker-compose.yml < /dev/null
+            echo "COMPOSE_BASE_FIM"
+            echo "COMPOSE_OVERRIDE_INICIO"
+            cat /opt/stacks/gestao/docker-compose.override.yml < /dev/null
+            echo "COMPOSE_OVERRIDE_FIM"
+            echo "IMAGE_TAG_ENV:"
+            grep -h 'IMAGE_TAG' /opt/stacks/gestao/stack.env /opt/stacks/gestao/.env 2>/dev/null
+            echo "TRAEFIK_RESOLVER_INICIO"
+            grep -rhi 'certificatesresolvers\|letsencrypt\|certresolver' /opt/stacks/traefik/ 2>/dev/null | head -8
+            echo "TRAEFIK_RESOLVER_FIM"
+            echo "PROBE_BACKEND_RAIZ: $(curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1:18080/actuator/health)"
+            echo "PROBE_BACKEND_API: $(curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1:18080/api/actuator/health)"
+            echo "PROBE_FRONTEND_RAIZ: $(curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1:13080/)"
+            echo "BUNDLE_BASE_INICIO"
+            docker exec gestao-frontend-1 sh -c 'grep -rl "127.0.0.1:18080" /usr/share/nginx/html 2>/dev/null | head -3' < /dev/null
+            echo "BUNDLE_BASE_FIM"
+            echo "FIM_DUCK_RECON"
