@@ -1,0 +1,53 @@
+name: Ops - Duck Stripfix
+
+on:
+  workflow_dispatch:
+
+jobs:
+  stripfix:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - name: Remove stripprefix do roteador api-duck e re-prova login
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          command_timeout: 10m
+          script: |
+            set +e
+            cd /opt/stacks/gestao || exit 1
+            echo '== ANTES: linhas strip no override =='
+            grep -n 'gestao-api-strip' docker-compose.override.yml
+            cp docker-compose.override.yml docker-compose.override.yml.bak-pre-stripfix
+            sed -i '/gestao-api-strip/d' docker-compose.override.yml
+            echo '== DEPOIS: strip restante (esperado 0) =='
+            grep -c 'gestao-api-strip' docker-compose.override.yml
+            echo '== roteador api-duck resultante =='
+            grep -n 'gestao-api-duck' docker-compose.override.yml
+            BACK_TAG=$(docker inspect -f '{{.Config.Image}}' gestao-backend-1 < /dev/null | sed 's/.*://')
+            echo "BACK_TAG=$BACK_TAG"
+            IMAGE_TAG=$BACK_TAG docker compose config -q < /dev/null && echo CONFIG_OK || echo CONFIG_ERRO
+            IMAGE_TAG=$BACK_TAG docker compose pull backend < /dev/null
+            IMAGE_TAG=$BACK_TAG docker compose up -d backend < /dev/null
+            echo '== espera boot do backend (local) =='
+            ok=0
+            for i in $(seq 1 18); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/actuator/health --max-time 5)
+              echo "tentativa $i: $code"
+              if [ "$code" = "200" ]; then ok=1; break; fi
+              sleep 5
+            done
+            echo "BOOT_LOCAL_OK=$ok"
+            docker inspect -f '{{.Name}} IMG={{.Config.Image}}' gestao-backend-1 < /dev/null
+            echo '== provas publicas =='
+            curl -s -o /dev/null -w 'RAIZ: %{http_code}\n' https://bratatouillegestao.duckdns.org/ --max-time 15
+            curl -s -o /dev/null -w 'API_HEALTH: %{http_code}\n' https://bratatouillegestao.duckdns.org/api/actuator/health --max-time 15
+            echo '== sonda de login (credencial dummy, prefixo simples) =='
+            code=$(curl -s -o /tmp/login.json -w '%{http_code}' -X POST https://bratatouillegestao.duckdns.org/api/auth/dashboard/login -H 'Content-Type: application/json' -d '{"username":"sonda","password":"sonda-invalida"}' --max-time 15)
+            echo "LOGIN_STATUS: $code"
+            echo 'LOGIN_BODY_INICIO'
+            head -c 400 /tmp/login.json; echo
+            echo 'LOGIN_BODY_FIM'
+            echo 'FIM_STRIPFIX'
