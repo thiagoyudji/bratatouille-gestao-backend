@@ -1,0 +1,49 @@
+name: Ops - Duck Aplica Gestao
+
+on:
+  workflow_dispatch:
+
+jobs:
+  aplica:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - name: Aplica rota Duck gestao
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          command_timeout: 15m
+          script: |
+            set +e
+            cd /opt/stacks/gestao || exit 1
+            BACK_TAG=$(docker inspect -f '{{.Config.Image}}' gestao-backend-1 < /dev/null | sed 's/.*://')
+            FRONT_TAG=$(docker inspect -f '{{.Config.Image}}' gestao-frontend-1 < /dev/null | sed 's/.*://')
+            echo "PIN_BACK=$BACK_TAG PIN_FRONT=$FRONT_TAG"
+            cp docker-compose.override.yml docker-compose.override.yml.bak-pre-duck
+            echo 'c2VydmljZXM6CiAgYmFja2VuZDoKICAgIHBvcnRzOgogICAgICAtICIxMjcuMC4wLjE6MTgwODA6ODA4MCIKICAgIGxhYmVsczoKICAgICAgLSAidHJhZWZpay5odHRwLnJvdXRlcnMuZ2VzdGFvLWFwaS1kdWNrLnJ1bGU9SG9zdChgYnJhdGF0b3VpbGxlZ2VzdGFvLmR1Y2tkbnMub3JnYCkgJiYgUGF0aFByZWZpeChgL2FwaWApIgogICAgICAtICJ0cmFlZmlrLmh0dHAucm91dGVycy5nZXN0YW8tYXBpLWR1Y2suZW50cnlwb2ludHM9d2Vic2VjdXJlIgogICAgICAtICJ0cmFlZmlrLmh0dHAucm91dGVycy5nZXN0YW8tYXBpLWR1Y2sudGxzLmNlcnRyZXNvbHZlcj1sZSIKICAgICAgLSAidHJhZWZpay5odHRwLnJvdXRlcnMuZ2VzdGFvLWFwaS1kdWNrLnNlcnZpY2U9Z2VzdGFvLWFwaSIKICAgICAgLSAidHJhZWZpay5odHRwLnJvdXRlcnMuZ2VzdGFvLWFwaS1kdWNrLm1pZGRsZXdhcmVzPWdlc3Rhby1hcGktc3RyaXAiCiAgICAgIC0gInRyYWVmaWsuaHR0cC5taWRkbGV3YXJlcy5nZXN0YW8tYXBpLXN0cmlwLnN0cmlwcHJlZml4LnByZWZpeGVzPS9hcGkiCiAgZnJvbnRlbmQ6CiAgICBwb3J0czoKICAgICAgLSAiMTI3LjAuMC4xOjEzMDgwOjgwIgogICAgbGFiZWxzOgogICAgICAtICJ0cmFlZmlrLmh0dHAucm91dGVycy5nZXN0YW8td2ViLWR1Y2sucnVsZT1Ib3N0KGBicmF0YXRvdWlsbGVnZXN0YW8uZHVja2Rucy5vcmdgKSIKICAgICAgLSAidHJhZWZpay5odHRwLnJvdXRlcnMuZ2VzdGFvLXdlYi1kdWNrLmVudHJ5cG9pbnRzPXdlYnNlY3VyZSIKICAgICAgLSAidHJhZWZpay5odHRwLnJvdXRlcnMuZ2VzdGFvLXdlYi1kdWNrLnRscy5jZXJ0cmVzb2x2ZXI9bGUiCiAgICAgIC0gInRyYWVmaWsuaHR0cC5yb3V0ZXJzLmdlc3Rhby13ZWItZHVjay5zZXJ2aWNlPWdlc3Rhby13ZWIiCiAgICAgIC0gInRyYWVmaWsuaHR0cC5yb3V0ZXJzLmdlc3Rhby1kdWNrLWh0dHAucnVsZT1Ib3N0KGBicmF0YXRvdWlsbGVnZXN0YW8uZHVja2Rucy5vcmdgKSIKICAgICAgLSAidHJhZWZpay5odHRwLnJvdXRlcnMuZ2VzdGFvLWR1Y2staHR0cC5lbnRyeXBvaW50cz13ZWIiCiAgICAgIC0gInRyYWVmaWsuaHR0cC5yb3V0ZXJzLmdlc3Rhby1kdWNrLWh0dHAubWlkZGxld2FyZXM9Z2VzdGFvLXJlZGlyZWN0LWh0dHBzIgogICAgICAtICJ0cmFlZmlrLmh0dHAubWlkZGxld2FyZXMuZ2VzdGFvLXJlZGlyZWN0LWh0dHBzLnJlZGlyZWN0c2NoZW1lLnNjaGVtZT1odHRwcyIKICAgICAgLSAidHJhZWZpay5odHRwLm1pZGRsZXdhcmVzLmdlc3Rhby1yZWRpcmVjdC1odHRwcy5yZWRpcmVjdHNjaGVtZS5wZXJtYW5lbnQ9dHJ1ZSIK' | base64 -d > docker-compose.override.yml.new
+            IMAGE_TAG=$BACK_TAG docker compose -f docker-compose.yml -f docker-compose.override.yml.new config -q < /dev/null
+            if [ $? -ne 0 ]; then echo "CONFIG_INVALIDO"; rm -f docker-compose.override.yml.new; exit 1; fi
+            echo "CONFIG_OK"
+            mv docker-compose.override.yml.new docker-compose.override.yml
+            IMAGE_TAG=$BACK_TAG docker compose pull backend < /dev/null
+            IMAGE_TAG=$BACK_TAG docker compose up -d backend < /dev/null
+            IMAGE_TAG=$FRONT_TAG docker compose pull frontend < /dev/null
+            IMAGE_TAG=$FRONT_TAG docker compose up -d frontend < /dev/null
+            sleep 6
+            echo "ESTADO_INICIO"
+            docker inspect -f '{{.Name}} IMG={{.Config.Image}} PORTS={{json .NetworkSettings.Ports}}' gestao-backend-1 gestao-frontend-1 < /dev/null
+            docker inspect -f '{{json .Config.Labels}}' gestao-frontend-1 < /dev/null | tr ',' '\n' | grep -c duck
+            echo "ESTADO_FIM"
+            echo "PROBE_LOCAL_BACK: $(curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1:18080/actuator/health)"
+            echo "PROBE_LOCAL_FRONT: $(curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1:13080/)"
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              CODE=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 https://bratatouillegestao.duckdns.org/)
+              echo "TENTATIVA $i HTTPS_RAIZ=$CODE"
+              if [ "$CODE" = "200" ]; then break; fi
+              sleep 10
+            done
+            echo "PROBE_HTTPS_API: $(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 https://bratatouillegestao.duckdns.org/api/actuator/health)"
+            echo "PROBE_HTTP_REDIRECT: $(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 http://bratatouillegestao.duckdns.org/)"
+            echo "FIM_DUCK_APLICA"
