@@ -1,0 +1,39 @@
+name: Ops - Duck Prova Final Gestao
+
+on:
+  workflow_dispatch:
+
+jobs:
+  prova:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - name: Prova final rota Duck gestao
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          command_timeout: 10m
+          script: |
+            set +e
+            echo "BUNDLE_INICIO"
+            docker exec gestao-frontend-1 sh -c 'grep -rl "bratatouillegestao.duckdns.org" /usr/share/nginx/html 2>/dev/null | head -3' < /dev/null
+            echo "BUNDLE_ANTIGO:"
+            docker exec gestao-frontend-1 sh -c 'grep -rl "127.0.0.1:18080" /usr/share/nginx/html 2>/dev/null | head -3' < /dev/null
+            echo "PATH_LOGIN:"
+            docker exec gestao-frontend-1 sh -c 'grep -rhoE "[a-zA-Z0-9_/.-]*auth[a-zA-Z0-9_/.-]*" /usr/share/nginx/html/assets 2>/dev/null | sort -u | head -6' < /dev/null
+            echo "BUNDLE_FIM"
+            echo "PORTAS_INICIO"
+            docker inspect -f '{{.Name}} PORTS={{json .NetworkSettings.Ports}}' gestao-backend-1 gestao-frontend-1 < /dev/null
+            echo "PORTAS_FIM"
+            echo "PROBE_RAIZ: $(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 https://bratatouillegestao.duckdns.org/)"
+            echo "PROBE_API_HEALTH: $(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 https://bratatouillegestao.duckdns.org/api/actuator/health)"
+            echo "PROBE_LOGIN_INICIO"
+            curl -sk -o /tmp/login-resp.txt -w 'PROBE_LOGIN_CODIGO: %{http_code}\n' --max-time 10 -X POST https://bratatouillegestao.duckdns.org/api/auth/login -H 'Content-Type: application/json' -d '{"username":"__sonda__","password":"__sonda__"}'
+            head -c 300 /tmp/login-resp.txt; echo
+            echo "PROBE_LOGIN_FIM"
+            echo "CERT_INICIO"
+            curl -sv --max-time 10 https://bratatouillegestao.duckdns.org/ < /dev/null 2>&1 | grep -E 'subject:|issuer:' | head -4
+            echo "CERT_FIM"
+            echo "FIM_DUCK_PROVA"
