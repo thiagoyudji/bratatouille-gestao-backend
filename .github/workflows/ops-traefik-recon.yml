@@ -1,0 +1,31 @@
+name: Ops - Traefik Recon
+
+on:
+  workflow_dispatch:
+
+jobs:
+  recon:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - name: Recon stack traefik
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          command_timeout: 10m
+          script: |
+            set +e
+            echo "COMPOSE_TRAEFIK_INICIO"
+            cat /opt/stacks/traefik/docker-compose.yml < /dev/null
+            echo "COMPOSE_TRAEFIK_FIM"
+            echo "OVERRIDE_TRAEFIK_INICIO"
+            cat /opt/stacks/traefik/docker-compose.override.yml < /dev/null
+            echo "OVERRIDE_TRAEFIK_FIM"
+            echo "ESTADO_TRAEFIK_INICIO"
+            docker inspect -f 'IMG={{.Config.Image}} RESTARTS={{.RestartCount}}' traefik-traefik-1 < /dev/null
+            docker version --format 'daemon_api={{.Server.APIVersion}}' < /dev/null
+            ls /opt/stacks/traefik/ < /dev/null
+            echo "ESTADO_TRAEFIK_FIM"
+            echo "FIM_TRAEFIK_RECON"
