@@ -1,0 +1,25 @@
+name: Ops - Log Trace 500
+
+on:
+  workflow_dispatch:
+
+jobs:
+  trace:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - name: Extrai stack do traceId do 500 em purchases
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          command_timeout: 10m
+          script: |
+            set +e
+            date
+            echo '== linhas do traceId (com contexto) =='
+            docker logs --since 30m gestao-backend-1 < /dev/null 2>&1 | grep -n -B 3 -A 45 '91cdfcadd115431b9403a83a510c7402' | head -160
+            echo '== ERROs na janela 07:21-07:24 UTC =='
+            docker logs --since 30m gestao-backend-1 < /dev/null 2>&1 | grep -E '2026-12-16T07:2[1234]' | grep -i -E 'error|exception|caused by' | head -30
+            echo 'FIM_TRACE'
