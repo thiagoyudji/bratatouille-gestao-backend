@@ -31,6 +31,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
@@ -87,6 +88,33 @@ class CompanyAccountSaleHookIT {
 
         // A replayed webhook is idempotent: no second movement.
         infinitePayWebhookService.handle(webhook(order.getId()));
+        assertEquals(1, movementRepository.findStatement(null, null).size());
+    }
+
+    @Test
+    void manualPaymentConfirmationCreditsTheAccountOnce() {
+        SalesOrderResponse order = createOrder();
+
+        // Unpaid: nothing in the account.
+        assertTrue(movementRepository.findStatement(null, null).isEmpty());
+
+        salesOrderService.confirmPayment(order.getId());
+
+        List<CompanyAccountMovement> movements = movementRepository.findStatement(null, null);
+        assertEquals(1, movements.size());
+        CompanyAccountMovement movement = movements.get(0);
+        assertEquals(CompanyAccountMovementOrigin.SALE_RECEIVED, movement.getOrigin());
+        assertEquals(CompanyAccountMovementDirection.ENTRY, movement.getDirection());
+        assertEquals(0, movement.getAmount().compareTo(new BigDecimal("18.50")));
+        assertEquals(0, movement.getBalanceAfter().compareTo(new BigDecimal("18.50")));
+        assertEquals(order.getId(), movement.getReferenceId());
+        assertEquals("SALES_ORDER", movement.getReferenceType());
+        // The movement is dated on the payment date (today), not the sale date.
+        assertEquals(LocalDate.now(), movement.getMovementDate());
+
+        // A second confirmation is rejected by the domain before the hook
+        // runs, so it never posts a second movement.
+        assertThrows(IllegalStateException.class, () -> salesOrderService.confirmPayment(order.getId()));
         assertEquals(1, movementRepository.findStatement(null, null).size());
     }
 

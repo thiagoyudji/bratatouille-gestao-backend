@@ -98,6 +98,8 @@ paths:
     $ref: './paths/sales-orders.yaml#/salesOrderById'
   /api/sales-orders/{id}/approve:
     $ref: './paths/sales-orders.yaml#/salesOrderApprove'
+  /api/sales-orders/{id}/confirm-payment:
+    $ref: './paths/sales-orders.yaml#/salesOrderConfirmPayment'
 
   /api/payments/webhooks/infinitepay:
     $ref: './paths/payments.yaml#/infinitePayWebhook'
