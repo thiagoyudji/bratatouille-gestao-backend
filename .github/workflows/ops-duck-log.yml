@@ -1,0 +1,33 @@
+name: Ops - Duck Log Login
+
+on:
+  workflow_dispatch:
+
+jobs:
+  log:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - name: Log 04:04 e comparacao Origin/preflight
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          command_timeout: 10m
+          script: |
+            set +e
+            date
+            echo '== BACKEND: ultimos 45 min (login/auth/erros) =='
+            docker logs --since 45m gestao-backend-1 < /dev/null 2>&1 | grep -i -E 'login|auth|401|403|error|warn|exception' | tail -40
+            echo '== BACKEND: cauda bruta (ultimas 25 linhas) =='
+            docker logs --tail 25 gestao-backend-1 < /dev/null 2>&1
+            echo '== TRAEFIK: ultimos 45 min =='
+            docker logs --since 45m traefik-traefik-1 < /dev/null 2>&1 | tail -30
+            echo '== CONTROLE: POST dummy SEM Origin =='
+            curl -s -i -X POST https://bratatouillegestao.duckdns.org/api/auth/dashboard/login -H 'Content-Type: application/json' -d '{"username":"sonda","password":"sonda-invalida"}' --max-time 15 | head -20
+            echo '== TESTE A: POST dummy COM Origin do navegador =='
+            curl -s -i -X POST https://bratatouillegestao.duckdns.org/api/auth/dashboard/login -H 'Content-Type: application/json' -H 'Origin: https://bratatouillegestao.duckdns.org' -H 'Referer: https://bratatouillegestao.duckdns.org/' -d '{"username":"sonda","password":"sonda-invalida"}' --max-time 15 | head -20
+            echo '== TESTE B: OPTIONS preflight do Chrome =='
+            curl -s -i -X OPTIONS https://bratatouillegestao.duckdns.org/api/auth/dashboard/login -H 'Origin: https://bratatouillegestao.duckdns.org' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type' --max-time 15 | head -20
+            echo 'FIM_DUCK_LOG'
