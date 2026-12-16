@@ -4,6 +4,7 @@ import br.com.bratatouille.management.auth.entity.AuthUser;
 import br.com.bratatouille.management.auth.entity.UserRole;
 import br.com.bratatouille.management.auth.repository.AuthUserRepository;
 import br.com.bratatouille.management.generated.model.CreatePartnerRequest;
+import br.com.bratatouille.management.generated.model.UpdatePartnerRequest;
 import br.com.bratatouille.management.generated.model.PartnerResponse;
 import br.com.bratatouille.management.partner.entity.Partner;
 import br.com.bratatouille.management.partner.entity.PartnerRole;
@@ -37,12 +38,7 @@ public class PartnerService {
     }
 
     public PartnerResponse create(CreatePartnerRequest request) {
-        Set<PartnerRole> roles = request.getRoles() == null || request.getRoles().isEmpty()
-                ? Set.of(PartnerRole.VIEWER)
-                : request.getRoles()
-                .stream()
-                .map(role -> PartnerRole.valueOf(role.name()))
-                .collect(Collectors.toSet());
+        Set<PartnerRole> roles = resolveRoles(request.getRoles());
 
         Partner partner = new Partner(
                 request.getName(),
@@ -55,6 +51,29 @@ public class PartnerService {
         Partner saved = partnerRepository.save(partner);
 
         return partnerMapper.toResponse(saved);
+    }
+
+    public PartnerResponse update(Long id, UpdatePartnerRequest request) {
+        Partner partner = partnerRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Partner not found"));
+
+        partner.update(
+                request.getName(),
+                request.getDefaultSplitPercentage(),
+                resolveRoles(request.getRoles())
+        );
+
+        return partnerMapper.toResponse(partnerRepository.save(partner));
+    }
+
+    private Set<PartnerRole> resolveRoles(Set<? extends Enum<?>> roles) {
+        if (roles == null || roles.isEmpty()) {
+            return Set.of(PartnerRole.VIEWER);
+        }
+
+        return roles.stream()
+                .map(role -> PartnerRole.valueOf(role.name()))
+                .collect(Collectors.toSet());
     }
 
     public List<PartnerResponse> findAll() {

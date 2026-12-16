@@ -3,6 +3,7 @@ package br.com.bratatouille.management.partner.controller;
 import br.com.bratatouille.management.generated.api.PartnersApiDelegate;
 import br.com.bratatouille.management.generated.model.AssociatePartnerUserRequest;
 import br.com.bratatouille.management.generated.model.CreatePartnerRequest;
+import br.com.bratatouille.management.generated.model.UpdatePartnerRequest;
 import br.com.bratatouille.management.generated.model.PartnerResponse;
 import br.com.bratatouille.management.partner.service.PartnerService;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +29,11 @@ public class PartnerApiDelegateImpl implements PartnersApiDelegate {
     @Override
     public ResponseEntity<List<PartnerResponse>> findAllPartners() {
         return ResponseEntity.ok(partnerService.findAll());
+    }
+
+    @Override
+    public ResponseEntity<PartnerResponse> updatePartner(Long id, UpdatePartnerRequest request) {
+        return ResponseEntity.ok(partnerService.update(id, request));
     }
 
     @Override
