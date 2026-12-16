@@ -1,0 +1,25 @@
+name: Ops - Log Trace 404
+
+on:
+  workflow_dispatch:
+
+jobs:
+  trace2:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - name: Extrai stack do traceId do 404 em purchases/1
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          command_timeout: 10m
+          script: |
+            set +e
+            date
+            echo '== linhas do traceId 2601b691 (com contexto) =='
+            docker logs --since 30m gestao-backend-1 < /dev/null 2>&1 | grep -n -B 3 -A 45 '2601b691173644e7bc01ecdcf980d6a7' | head -160
+            echo '== ERROs na janela 07:25-07:27 UTC =='
+            docker logs --since 30m gestao-backend-1 < /dev/null 2>&1 | grep -E '2026-12-16T07:2[567]' | grep -i -E 'error|exception|caused by|warn' | head -30
+            echo 'FIM_TRACE2'
