@@ -1,0 +1,23 @@
+name: Ops - Log Janela Compras
+
+on:
+  workflow_dispatch:
+
+jobs:
+  janela:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - name: Despejo bruto da janela 04:20-04:28
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          command_timeout: 10m
+          script: |
+            set +e
+            date
+            echo '== JANELA BRUTA 07:20-07:28 UTC =='
+            docker logs --since 2026-12-16T07:20:00Z --until 2026-12-16T07:28:30Z gestao-backend-1 < /dev/null 2>&1 | head -400
+            echo 'FIM_JANELA'
