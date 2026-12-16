@@ -341,6 +341,10 @@ public class PurchaseService {
             throw new IllegalArgumentException("supplier is required");
         }
 
+        if (request.getSupplier().length() > 255) {
+            throw new IllegalArgumentException("supplier must have at most 255 characters");
+        }
+
         if (request.getItems() == null || request.getItems().isEmpty()) {
             throw new IllegalArgumentException("items are required");
         }
