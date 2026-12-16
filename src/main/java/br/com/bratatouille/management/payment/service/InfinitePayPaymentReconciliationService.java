@@ -1,5 +1,6 @@
 package br.com.bratatouille.management.payment.service;
 
+import br.com.bratatouille.management.companyAccount.service.CompanyAccountService;
 import br.com.bratatouille.management.generated.model.InfinitePayWebhookRequest;
 import br.com.bratatouille.management.generated.model.SalesOrderResponse;
 import br.com.bratatouille.management.payment.gateway.InfinitePayPaymentVerificationGateway.InfinitePayPaymentVerification;
@@ -24,13 +25,16 @@ public class InfinitePayPaymentReconciliationService {
 
     private final SalesOrderRepository salesOrderRepository;
     private final SalesOrderMapper salesOrderMapper;
+    private final CompanyAccountService companyAccountService;
 
     public InfinitePayPaymentReconciliationService(
             SalesOrderRepository salesOrderRepository,
-            SalesOrderMapper salesOrderMapper
+            SalesOrderMapper salesOrderMapper,
+            CompanyAccountService companyAccountService
     ) {
         this.salesOrderRepository = salesOrderRepository;
         this.salesOrderMapper = salesOrderMapper;
+        this.companyAccountService = companyAccountService;
     }
 
     @Transactional
@@ -71,7 +75,14 @@ public class InfinitePayPaymentReconciliationService {
         );
 
         try {
-            return salesOrderMapper.toResponse(salesOrderRepository.saveAndFlush(salesOrder));
+            SalesOrder saved = salesOrderRepository.saveAndFlush(salesOrder);
+
+            // Conta da Empresa: the confirmed payment is company cash in, in
+            // the same transaction. The idempotent path above returns before
+            // this point, so a replayed webhook never posts twice.
+            companyAccountService.recordSaleReceived(saved);
+
+            return salesOrderMapper.toResponse(saved);
         } catch (DataIntegrityViolationException exception) {
             throw new IllegalStateException("InfinitePay transaction is already linked to another sales order", exception);
         }

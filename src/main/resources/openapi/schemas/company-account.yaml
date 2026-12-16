@@ -1,0 +1,87 @@
+CompanyAccountResponse:
+  type: object
+  properties:
+    balance:
+      type: number
+    openingBalancePosted:
+      type: boolean
+    currentMonth:
+      type: string
+      example: '2026-12'
+    currentMonthTotalEntries:
+      type: number
+    currentMonthTotalExits:
+      type: number
+
+CompanyAccountMovementResponse:
+  type: object
+  properties:
+    id:
+      type: integer
+      format: int64
+    movementDate:
+      type: string
+      format: date
+    direction:
+      type: string
+      enum:
+        - ENTRY
+        - EXIT
+    origin:
+      type: string
+      enum:
+        - OPENING_BALANCE
+        - COMPANY_PURCHASE
+        - PARTNER_REIMBURSEMENT
+        - COMPANY_OPERATIONAL_COST
+        - SALE_RECEIVED
+        - MANUAL_ADJUSTMENT
+    amount:
+      type: number
+    referenceType:
+      type: string
+      nullable: true
+    referenceId:
+      type: integer
+      format: int64
+      nullable: true
+    description:
+      type: string
+    balanceAfter:
+      type: number
+    createdAt:
+      type: string
+      format: date-time
+
+CompanyAccountOpeningBalanceRequest:
+  type: object
+  required:
+    - movementDate
+    - amount
+  properties:
+    movementDate:
+      type: string
+      format: date
+    amount:
+      type: number
+
+CompanyAccountAdjustmentRequest:
+  type: object
+  required:
+    - movementDate
+    - direction
+    - amount
+    - reason
+  properties:
+    movementDate:
+      type: string
+      format: date
+    direction:
+      type: string
+      enum:
+        - ENTRY
+        - EXIT
+    amount:
+      type: number
+    reason:
+      type: string

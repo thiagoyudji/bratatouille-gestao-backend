@@ -1,6 +1,7 @@
 package br.com.bratatouille.management.purchase.service;
 
 import br.com.bratatouille.management.common.util.MoneyUtils;
+import br.com.bratatouille.management.companyAccount.service.CompanyAccountService;
 import br.com.bratatouille.management.generated.model.PurchaseCreateRequest;
 import br.com.bratatouille.management.generated.model.PurchaseItemRequest;
 import br.com.bratatouille.management.generated.model.PurchaseNewItemRequest;
@@ -47,6 +48,7 @@ public class PurchaseService {
     private final StockService stockService;
     private final FinancialClosingValidationService closingValidationService;
     private final StockLotService stockLotService;
+    private final CompanyAccountService companyAccountService;
 
     public PurchaseService(
             PurchaseRepository purchaseRepository,
@@ -55,7 +57,8 @@ public class PurchaseService {
             ItemRepository itemRepository,
             StockService stockService,
             FinancialClosingValidationService closingValidationService,
-            StockLotService stockLotService
+            StockLotService stockLotService,
+            CompanyAccountService companyAccountService
     ) {
         this.purchaseRepository = purchaseRepository;
         this.purchaseMapper = purchaseMapper;
@@ -64,6 +67,7 @@ public class PurchaseService {
         this.stockService = stockService;
         this.closingValidationService = closingValidationService;
         this.stockLotService = stockLotService;
+        this.companyAccountService = companyAccountService;
     }
 
     @Transactional
@@ -113,6 +117,13 @@ public class PurchaseService {
         Purchase saved = purchaseRepository.save(purchase);
 
         registerStockEntries(saved);
+
+        // Conta da Empresa: a purchase paid by the company itself is company
+        // cash out, in the same transaction. A partner purchase only touches
+        // the account later, when the company reimburses the partner.
+        if (saved.getPayerType() == PurchasePayerType.BRATATOUILLE) {
+            companyAccountService.recordCompanyPurchase(saved);
+        }
 
         return purchaseMapper.toResponse(saved);
     }
@@ -188,9 +199,16 @@ public class PurchaseService {
         Purchase purchase = purchaseRepository.findById(purchaseId)
                 .orElseThrow(() -> new NoSuchElementException("Purchase not found"));
 
-        purchase.registerReimbursement(request.getReimbursementDate(), request.getAmount());
+        PurchaseReimbursement reimbursement = purchase.registerReimbursement(
+                request.getReimbursementDate(), request.getAmount());
 
-        return purchaseMapper.toResponse(purchaseRepository.save(purchase));
+        Purchase saved = purchaseRepository.save(purchase);
+
+        // Conta da Empresa: the payback is company cash out to the partner,
+        // in the same transaction.
+        companyAccountService.recordPartnerReimbursement(saved, reimbursement);
+
+        return purchaseMapper.toResponse(saved);
     }
 
     /**
