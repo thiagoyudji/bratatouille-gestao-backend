@@ -23,6 +23,8 @@ import br.com.bratatouille.management.stock.entity.StockMovementType;
 import br.com.bratatouille.management.stock.repository.StockMovementRepository;
 import br.com.bratatouille.management.stock.repository.StockRepository;
 import br.com.bratatouille.management.purchase.repository.PurchaseRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -76,6 +78,9 @@ class PurchaseServiceIT {
 
     @SpyBean
     private br.com.bratatouille.management.stock.service.StockService stockService;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     @Test
     void purchaseInKilogramsPersistsCanonicalGramsAndPreservesCost() {
@@ -333,6 +338,74 @@ class PurchaseServiceIT {
         assertEquals(1, response.getItems().size());
         assertTrue(response.getSplits().isEmpty());
         assertTrue(purchaseRepository.findById(response.getId()).orElseThrow().getPaidBy() == null);
+    }
+
+    @Test
+    void findByIdReturnsCompanyPurchaseAfterReloadFromDatabase() {
+        Item item = itemRepository.save(new Item(
+                "Detail lookup herb", ItemType.INGREDIENT, UnitType.G, null, null
+        ));
+
+        PurchaseCreateRequest request = new PurchaseCreateRequest();
+        request.setPayerType(PurchaseCreateRequest.PayerTypeEnum.BRATATOUILLE);
+        request.setPurchaseDate(LocalDate.of(2026, 8, 20));
+        request.setSupplier("Detail lookup supplier");
+
+        PurchaseItemRequest line = new PurchaseItemRequest();
+        line.setItemId(item.getId());
+        line.setQuantity(new BigDecimal("1000"));
+        line.setUnit(PurchaseItemRequest.UnitEnum.G);
+        line.setTotalValue(new BigDecimal("20.00"));
+        request.setItems(List.of(line));
+
+        PurchaseResponse created = purchaseService.create(request);
+
+        // Regression (live 404 on GET /api/purchases/{id} for company
+        // purchases): the created entity still sits in the first-level cache
+        // inside this transaction, which is how the defect hid from the older
+        // tests. Flush and clear so the detail read below is forced to load
+        // the row from the database, exactly like a fresh HTTP request.
+        entityManager.flush();
+        entityManager.clear();
+
+        PurchaseResponse found = purchaseService.findById(created.getId());
+
+        assertEquals(created.getId(), found.getId());
+        assertEquals("BRATATOUILLE", found.getPayerType().getValue());
+        assertTrue(found.getPaidByPartnerId() == null);
+    }
+
+    @Test
+    void createPurchaseWithLongNotePersistsSuccessfully() {
+        // Regression (live 500 on POST /api/purchases): notes longer than the
+        // old VARCHAR(255) column failed the insert with SQLState 22001.
+        String longNote = "Invoice divergence settled by Pix refund at the store. ".repeat(10);
+        assertTrue(longNote.length() > 255);
+
+        PurchaseCreateRequest request = requestWithNewItem(
+                "Long note herb", new BigDecimal("9.90"), new BigDecimal("7.50"));
+        request.setNote(longNote);
+
+        PurchaseResponse created = purchaseService.create(request);
+
+        assertEquals(longNote, created.getNote());
+
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals(longNote, purchaseService.findById(created.getId()).getNote());
+    }
+
+    @Test
+    void createPurchaseRejectsSupplierLongerThan255Characters() {
+        PurchaseCreateRequest request = requestWithNewItem(
+                "Supplier length herb", new BigDecimal("9.90"), new BigDecimal("7.50"));
+        request.setSupplier("S".repeat(256));
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> purchaseService.create(request));
+
+        assertEquals("supplier must have at most 255 characters", exception.getMessage());
     }
 
     private PurchaseCreateRequest requestWithNewItem(String itemName, BigDecimal pricePf, BigDecimal pricePj) {

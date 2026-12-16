@@ -26,7 +26,12 @@ public class Purchase {
     @Column(nullable = false)
     private LocalDate purchaseDate;
 
-    @ManyToOne(optional = false)
+    // Optional at the JPA level since V6: company purchases (BRATATOUILLE)
+    // have no payer partner. The domain invariant lives in validateHeader —
+    // PARTNER requires a payer, BRATATOUILLE requires none. Declaring this
+    // association optional=false made Hibernate's by-id load miss every
+    // company purchase (404 on the detail while the list returned it).
+    @ManyToOne
     @JoinColumn(name = "paid_by_partner_id")
     private Partner paidBy;
 

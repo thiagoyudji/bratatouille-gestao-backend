@@ -20,6 +20,7 @@ PurchaseCreateRequest:
       format: date
     supplier:
       type: string
+      maxLength: 255
     note:
       type: string
     items:
