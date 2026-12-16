@@ -98,8 +98,6 @@ paths:
     $ref: './paths/sales-orders.yaml#/salesOrderById'
   /api/sales-orders/{id}/approve:
     $ref: './paths/sales-orders.yaml#/salesOrderApprove'
-  /api/sales-orders/{id}/confirm-payment:
-    $ref: './paths/sales-orders.yaml#/salesOrderConfirmPayment'
 
   /api/payments/webhooks/infinitepay:
     $ref: './paths/payments.yaml#/infinitePayWebhook'
@@ -136,6 +134,15 @@ paths:
   /api/dashboard/overview:
     $ref: './paths/dashboard.yaml#/dashboardOverview'
 
+  /api/company-account:
+    $ref: './paths/company-account.yaml#/companyAccount'
+  /api/company-account/movements:
+    $ref: './paths/company-account.yaml#/companyAccountMovements'
+  /api/company-account/opening-balance:
+    $ref: './paths/company-account.yaml#/companyAccountOpeningBalance'
+  /api/company-account/adjustments:
+    $ref: './paths/company-account.yaml#/companyAccountAdjustments'
+
   /api/operational-costs:
     $ref: './paths/operational-costs.yaml#/operationalCosts'
   /api/operational-costs/{id}:
@@ -165,6 +172,15 @@ components:
 
     FinancialClosingResponse:
       $ref: './schemas/financial-closing.yaml#/FinancialClosingResponse'
+
+    CompanyAccountResponse:
+      $ref: './schemas/company-account.yaml#/CompanyAccountResponse'
+    CompanyAccountMovementResponse:
+      $ref: './schemas/company-account.yaml#/CompanyAccountMovementResponse'
+    CompanyAccountOpeningBalanceRequest:
+      $ref: './schemas/company-account.yaml#/CompanyAccountOpeningBalanceRequest'
+    CompanyAccountAdjustmentRequest:
+      $ref: './schemas/company-account.yaml#/CompanyAccountAdjustmentRequest'
 
     CashFlowEntryResponse:
       $ref: './schemas/financial.yaml#/CashFlowEntryResponse'

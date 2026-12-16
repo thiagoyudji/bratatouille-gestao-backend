@@ -1,5 +1,6 @@
 package br.com.bratatouille.management.operationalCost.service;
 
+import br.com.bratatouille.management.companyAccount.service.CompanyAccountService;
 import br.com.bratatouille.management.financialClosing.service.FinancialClosingValidationService;
 import br.com.bratatouille.management.generated.model.OperationalCostCreateRequest;
 import br.com.bratatouille.management.generated.model.OperationalCostResponse;
@@ -25,17 +26,20 @@ public class OperationalCostService {
     private final PartnerRepository partnerRepository;
     private final OperationalCostMapper operationalCostMapper;
     private final FinancialClosingValidationService closingValidationService;
+    private final CompanyAccountService companyAccountService;
 
     public OperationalCostService(
             OperationalCostRepository operationalCostRepository,
             PartnerRepository partnerRepository,
             OperationalCostMapper operationalCostMapper,
-            FinancialClosingValidationService closingValidationService
+            FinancialClosingValidationService closingValidationService,
+            CompanyAccountService companyAccountService
     ) {
         this.operationalCostRepository = operationalCostRepository;
         this.partnerRepository = partnerRepository;
         this.operationalCostMapper = operationalCostMapper;
         this.closingValidationService = closingValidationService;
+        this.companyAccountService = companyAccountService;
     }
 
     @Transactional
@@ -60,6 +64,13 @@ public class OperationalCostService {
         );
 
         OperationalCost saved = operationalCostRepository.save(operationalCost);
+
+        // Conta da Empresa: a cost paid by the company itself is company cash
+        // out. In the current model the payer is always a partner (mandatory,
+        // with splits), so this only fires if a company-paid variant exists.
+        if (saved.getPaidBy() == null) {
+            companyAccountService.recordCompanyOperationalCost(saved);
+        }
 
         return operationalCostMapper.toResponse(saved);
     }
