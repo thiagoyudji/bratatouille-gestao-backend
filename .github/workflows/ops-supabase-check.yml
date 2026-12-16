@@ -1,0 +1,46 @@
+name: Ops - Supabase Check VPS
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - name: Procura referencias a Supabase na VPS (so hosts e arquivos)
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          command_timeout: 10m
+          script: |
+            set +e
+            echo '== arquivos em /opt/stacks que mencionam supabase (nomes apenas) =='
+            grep -rl 'supabase' /opt/stacks 2>/dev/null || echo 'NENHUM_ARQUIVO'
+            echo '== host do DATABASE_URL do backend gestao (container rodando) =='
+            docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' gestao-backend-1 < /dev/null | grep '^DATABASE_URL=' | python3 -c "
+            import sys
+            from urllib.parse import urlparse
+            for l in sys.stdin:
+                v = l.strip().split('=', 1)[1]
+                v = v.replace('jdbc:', '')
+                print('DB_HOST:', urlparse(v).hostname)
+            "
+            echo '== host do DATABASE_URL do app camarada (container rodando) =='
+            docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' camarada-app-1 < /dev/null | grep -i '^SPRING_DATASOURCE_URL=\|^DATABASE_URL=' | python3 -c "
+            import sys
+            from urllib.parse import urlparse
+            achou = False
+            for l in sys.stdin:
+                achou = True
+                v = l.strip().split('=', 1)[1]
+                v = v.replace('jdbc:', '')
+                print('DB_HOST:', urlparse(v).hostname)
+            if not achou:
+                print('SEM_VARIAVEL_DB_URL')
+            "
+            echo '== containers no ar =='
+            docker ps --format '{{.Names}}' < /dev/null
+            echo 'FIM_SUPABASE_CHECK'
