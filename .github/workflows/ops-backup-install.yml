@@ -1,0 +1,48 @@
+name: Ops - Backup Install
+
+on:
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - name: Instala backup, primeiro dump e restore de teste
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          command_timeout: 15m
+          script: |
+            set +e
+            date
+            echo '== prepara pastas (chown via container, deploy nao tem sudo) =='
+            docker run --rm -v /opt:/host alpine:3 sh -c 'mkdir -p /host/backups /host/infra && chown -R 1001:1001 /host/backups /host/infra' < /dev/null
+            echo '== instala scripts =='
+            echo 'IyEvdXNyL2Jpbi9lbnYgYmFzaAojIEJhY2t1cCBkaWFyaW8gZG9zIGJhbmNvcyBkYSBWUFMgTG9jYXdlYiAodW0gcGdfZHVtcCBwb3IgbW9yYWRvciwgaXNvbGFkbykuCiMgSW5zdGFsYXIgZW0gL29wdC9pbmZyYS9iYWNrdXAuc2ggKGNobW9kIDcwMCwgZG9ubyByb290IG91IGFwcHMpLgojIENyb24gKGNyb250YWIgLWUgZG8gdXN1YXJpbyBhcHBzKToKIyAgIDE1IDMgKiAqICogL29wdC9pbmZyYS9iYWNrdXAuc2ggPj4gL3Zhci9sb2cvbG9jYXdlYi1iYWNrdXAubG9nIDI+JjEKIyBSZXRlbmNhbzogNyBkdW1wcyBkaWFyaW9zICsgY29waWEgc2VtYW5hbCAoZG9taW5nbykgZ3VhcmRhZGEgcG9yIDQgc2VtYW5hcy4KIyBJZGVtcG90ZW50ZTogcm9kYXIgMnggbm8gbWVzbW8gZGlhIHNvYnJlc2NyZXZlIG8gZHVtcCBkbyBkaWEuCnNldCAtZXVvIHBpcGVmYWlsCk9VVD0vb3B0L2JhY2t1cHMKREFZPSQoZGF0ZSArJUYpCm1rZGlyIC1wICIkT1VUIgoKIyB0ZW5hbnQ6Y29udGFpbmVyOmRiOnVzZXIgIChjb250YWluZXJzIG5vbWVhZG9zIHBlbG8gY29tcG9zZTogPHN0YWNrPi1kYi0xIHBvciBwYWRyYW87CiMgc2UgbyBub21lIGRpdmVyZ2lyLCBhanVzdGFyIGFxdWkgLSBjb25mZXJpciBjb20gYGRvY2tlciBwcyAtLWZvcm1hdCAne3suTmFtZXN9fSdgKQpURU5BTlRTPSgKICAiY2FtYXJhZGE6Y2FtYXJhZGEtZGItMTpjYW1hcmFkYTpjYW1hcmFkYSIKICAiZ2VzdGFvOmdlc3Rhby1kYi0xOmJyYXRhdG91aWxsZV9tYW5hZ2VtZW50Omdlc3RhbyIKICAiZXZvbHV0aW9uOmV2b2x1dGlvbi1kYi0xOmV2b2x1dGlvbjpldm9sdXRpb24iCiAgImNvaW5tYWtlcjpjb2lubWFrZXItZGItMTpjb2lubWFrZXI6Y29pbm1ha2VyIgopCgpmb3IgZW50cnkgaW4gIiR7VEVOQU5UU1tAXX0iOyBkbwogIElGUz06IHJlYWQgLXIgdGVuYW50IGNvbnRhaW5lciBkYiB1c2VyIDw8PCAiJGVudHJ5IgogIGlmICEgZG9ja2VyIGluc3BlY3QgIiRjb250YWluZXIiID4vZGV2L251bGwgMj4mMTsgdGhlbgogICAgZWNobyAiW3NraXBdICR0ZW5hbnQ6IGNvbnRhaW5lciAkY29udGFpbmVyIG5hbyBlc3RhIHJvZGFuZG8iOyBjb250aW51ZQogIGZpCiAgbWtkaXIgLXAgIiRPVVQvJHRlbmFudC9kYWlseSIgIiRPVVQvJHRlbmFudC93ZWVrbHkiCiAgZG9ja2VyIGV4ZWMgIiRjb250YWluZXIiIHBnX2R1bXAgLVUgIiR1c2VyIiAtZCAiJGRiIiB8IGd6aXAgPiAiJE9VVC8kdGVuYW50L2RhaWx5LyREQVkuc3FsLmd6IgogIGVjaG8gIltva10gJHRlbmFudCAtPiAkT1VULyR0ZW5hbnQvZGFpbHkvJERBWS5zcWwuZ3oiCiAgaWYgWyAiJChkYXRlICsldSkiID0gIjciIF07IHRoZW4KICAgIGNwICIkT1VULyR0ZW5hbnQvZGFpbHkvJERBWS5zcWwuZ3oiICIkT1VULyR0ZW5hbnQvd2Vla2x5LyREQVkuc3FsLmd6IgogIGZpCiAgZmluZCAiJE9VVC8kdGVuYW50L2RhaWx5IiAgLW5hbWUgJyouc3FsLmd6JyAtbXRpbWUgKzcgIC1kZWxldGUKICBmaW5kICIkT1VULyR0ZW5hbnQvd2Vla2x5IiAtbmFtZSAnKi5zcWwuZ3onIC1tdGltZSArMjggLWRlbGV0ZQpkb25lCgojIEludmVudGFyaW8gZGUgdm9sdW1lcyAocC8gc2FiZXIgbyBxdWUgZXhpc3RlIGFsZW0gZG9zIGR1bXBzIGxvZ2ljb3MpCmRvY2tlciB2b2x1bWUgbHMgLS1mb3JtYXQgJ3t7Lk5hbWV9fScgPiAiJE9VVC92b2x1bWVzLSREQVkudHh0IgpmaW5kICIkT1VUIiAtbWF4ZGVwdGggMSAtbmFtZSAndm9sdW1lcy0qLnR4dCcgLW10aW1lICs3IC1kZWxldGUKZWNobyAiYmFja3VwIGNvbmNsdWlkbzogJERBWSIK' | base64 -d > /opt/infra/backup.sh
+            echo 'IyEvdXNyL2Jpbi9lbnYgYmFzaAojIENvcGlhIG5vdHVybmEgZG9zIGR1bXBzIGRhIEdlc3RhbyAoZSBpbnZlbnRhcmlvKSBwcm8gYm94IEhldHpuZXIgKGZvcmEgZG8gVlBTKS4KIyBEZXN0aW5vOiB1c3VhcmlvIGRlZGljYWRvIGJhY2t1cC1sb2Nhd2ViLCBwYXN0YSAvaG9tZS9iYWNrdXAtbG9jYXdlYi9nZXN0YW8sCiMgY2hhdmUgcmVzdHJpdGEgcG9yIGZvcmNlZCBjb21tYW5kIChycnN5bmMpIC0gc2VtIHNoZWxsLgojIEluc3RhbGFyIGVtIC9vcHQvaW5mcmEvYmFja3VwLXN5bmMuc2ggKGNobW9kIDcwMCwgZG9ubyBkZXBsb3kpLgojIENyb24gKGRlcGxveSk6IDQ1IDMgKiAqICogL29wdC9pbmZyYS9iYWNrdXAtc3luYy5zaCA+PiAvb3B0L2JhY2t1cHMvYmFja3VwLmxvZyAyPiYxCnNldCAtZXVvIHBpcGVmYWlsCktFWT0iJEhPTUUvLnNzaC9pZF9lZDI1NTE5X2JhY2t1cF9oZXR6bmVyIgpERVNUPSJiYWNrdXAtbG9jYXdlYkAyLjI4LjEyOS4yMzU6Li8iCnJzeW5jIC1heiAtLWRlbGV0ZSAtZSAic3NoIC1pICRLRVkgLW8gU3RyaWN0SG9zdEtleUNoZWNraW5nPWFjY2VwdC1uZXcgLW8gQmF0Y2hNb2RlPXllcyIgL29wdC9iYWNrdXBzL2dlc3Rhby8gIiRERVNUIgplY2hvICJbb2tdIHN5bmMgZ2VzdGFvIC0+IGhldHpuZXI6ICQoZGF0ZSArJUYpIgo=' | base64 -d > /opt/infra/backup-sync.sh
+            chmod 700 /opt/infra/backup.sh /opt/infra/backup-sync.sh
+            ls -la /opt/infra/ /opt/backups/
+            echo '== gera par de chaves do sync (se nao existir) =='
+            test -f ~/.ssh/id_ed25519_backup_hetzner || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519_backup_hetzner
+            echo '== cron do backup (03:15) =='
+            (crontab -l 2>/dev/null | grep -v 'backup.sh'; echo '15 3 * * * /opt/infra/backup.sh >> /opt/backups/backup.log 2>&1') | crontab -
+            crontab -l
+            echo '== PRIMEIRO DUMP =='
+            bash /opt/infra/backup.sh < /dev/null
+            ls -la /opt/backups/gestao/daily/ /opt/backups/camarada/daily/ 2>/dev/null
+            echo '== RESTORE DE TESTE (banco descartavel) =='
+            DAY=$(date +%F)
+            docker exec gestao-db-1 psql -U gestao -d postgres -q -c 'DROP DATABASE IF EXISTS restore_test' < /dev/null
+            docker exec gestao-db-1 psql -U gestao -d postgres -q -c 'CREATE DATABASE restore_test' < /dev/null
+            zcat /opt/backups/gestao/daily/$DAY.sql.gz | docker exec -i gestao-db-1 psql -q -U gestao -d restore_test
+            echo -n 'tabelas no restore: '
+            docker exec gestao-db-1 psql -U gestao -d restore_test -t -A -c "select count(*) from information_schema.tables where table_schema='public'" < /dev/null
+            echo -n 'usuarios no restore: '
+            docker exec gestao-db-1 psql -U gestao -d restore_test -t -A -c 'select count(*) from dashboard_users' < /dev/null
+            docker exec gestao-db-1 psql -U gestao -d postgres -q -c 'DROP DATABASE restore_test' < /dev/null
+            echo '== CHAVE PUBLICA (pro Coinmaker instalar no box) =='
+            cat ~/.ssh/id_ed25519_backup_hetzner.pub
+            echo 'FIM_BACKUP_INSTALL'
