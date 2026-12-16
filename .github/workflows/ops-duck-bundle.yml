@@ -1,0 +1,36 @@
+name: Ops - Duck Bundle
+
+on:
+  workflow_dispatch:
+
+jobs:
+  bundle:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - name: Prova do bundle servido (base sem /api dobrado)
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          command_timeout: 10m
+          script: |
+            set +e
+            echo '== raiz =='
+            curl -s -o /tmp/idx.html -w 'RAIZ: %{http_code}\n' https://bratatouillegestao.duckdns.org/ --max-time 15
+            JS=$(grep -o 'assets/index-[^"]*\.js' /tmp/idx.html | head -1)
+            echo "BUNDLE: $JS"
+            curl -s "https://bratatouillegestao.duckdns.org/$JS" -o /tmp/bundle.js --max-time 20
+            ls -la /tmp/bundle.js
+            echo '== contagens no bundle (esperado: DOBRADO=0, HOST>=1, LOCAL=0) =='
+            printf 'DOBRADO(duckdns.org/api): '; grep -c 'duckdns.org/api' /tmp/bundle.js
+            printf 'HOST(duckdns.org): '; grep -c 'duckdns.org' /tmp/bundle.js
+            printf 'LOCAL(127.0.0.1:18080): '; grep -c '127.0.0.1:18080' /tmp/bundle.js
+            echo '== container frontend =='
+            docker inspect -f '{{.Name}} IMG={{.Config.Image}}' gestao-frontend-1 < /dev/null
+            echo '== sanity: login simples com dummy =='
+            code=$(curl -s -o /tmp/login.json -w '%{http_code}' -X POST https://bratatouillegestao.duckdns.org/api/auth/dashboard/login -H 'Content-Type: application/json' -d '{"username":"sonda","password":"sonda-invalida"}' --max-time 15)
+            echo "LOGIN_STATUS: $code"
+            head -c 300 /tmp/login.json; echo
+            echo 'FIM_BUNDLE'
