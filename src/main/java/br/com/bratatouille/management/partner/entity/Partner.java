@@ -63,6 +63,21 @@ public class Partner {
         this.roles = roles;
     }
 
+    public void update(
+            String name,
+            BigDecimal defaultSplitPercentage,
+            Set<PartnerRole> roles
+    ) {
+        validate(name, defaultSplitPercentage);
+
+        this.name = name;
+        this.defaultSplitPercentage = defaultSplitPercentage;
+        // Replace the collection instead of mutating it: the current set may
+        // be immutable (e.g. Set.of from creation defaults), and Hibernate
+        // recreates the element rows for a replaced collection.
+        this.roles = new HashSet<>(roles);
+    }
+
     private static void validate(String name, BigDecimal defaultSplitPercentage) {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("partner name is required");
