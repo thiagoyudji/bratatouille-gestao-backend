@@ -3,9 +3,7 @@ OperationalCostCreateRequest:
   required:
     - costDate
     - category
-    - paidByPartnerId
     - amount
-    - splits
   properties:
     costDate:
       type: string
@@ -19,12 +17,19 @@ OperationalCostCreateRequest:
     paidByPartnerId:
       type: integer
       format: int64
+      description: >-
+        Partner who paid the cost. Omit when the company (Bratatouille)
+        itself paid: the amount then leaves the company account and
+        splits must be omitted as well.
     amount:
       type: number
     description:
       type: string
     splits:
       type: array
+      description: >-
+        How the cost is divided between partners. Required when
+        paidByPartnerId is present; must be omitted when the company pays.
       items:
         $ref: '#/OperationalCostSplitRequest'
 
@@ -58,8 +63,10 @@ OperationalCostResponse:
     paidByPartnerId:
       type: integer
       format: int64
+      description: Absent when the company itself paid the cost.
     paidByPartnerName:
       type: string
+      description: Absent when the company itself paid the cost.
     amount:
       type: number
     description:

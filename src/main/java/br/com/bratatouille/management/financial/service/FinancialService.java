@@ -192,6 +192,13 @@ public class FinancialService {
             Map<Long, PartnerBalanceAccumulator> accumulators,
             OperationalCost operationalCost
     ) {
+        // Company cash rule (same as purchases): a cost paid by
+        // Bratatouille itself comes out of the company cash only. It never
+        // generates partner credit and never enters the settlement.
+        if (operationalCost.getPaidBy() == null) {
+            return;
+        }
+
         getOrCreateAccumulator(accumulators, operationalCost.getPaidBy())
                 .addCredit(operationalCost.getAmount());
 
@@ -376,6 +383,12 @@ public class FinancialService {
         });
 
         operationalCosts.forEach(operationalCost -> {
+            // Company cash rule (same as purchases): a company-paid cost
+            // moves no partner's paid/owed totals.
+            if (operationalCost.getPaidBy() == null) {
+                return;
+            }
+
             getOrCreateSummaryAccumulator(accumulators, operationalCost.getPaidBy())
                     .addPaid(operationalCost.getAmount());
 
@@ -501,8 +514,10 @@ public class FinancialService {
         response.setType(CashFlowEntryResponse.TypeEnum.OPERATIONAL_COST);
         response.setSourceId(operationalCost.getId());
         response.setDescription(operationalCost.getDescription());
-        response.setPartnerId(operationalCost.getPaidBy().getId());
-        response.setPartnerName(operationalCost.getPaidBy().getName());
+        if (operationalCost.getPaidBy() != null) {
+            response.setPartnerId(operationalCost.getPaidBy().getId());
+            response.setPartnerName(operationalCost.getPaidBy().getName());
+        }
         response.setAmount(MoneyUtils.normalize(operationalCost.getAmount()));
         response.setDirection(CashFlowEntryResponse.DirectionEnum.OUT);
 

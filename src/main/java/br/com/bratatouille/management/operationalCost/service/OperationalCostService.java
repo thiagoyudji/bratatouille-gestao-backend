@@ -47,12 +47,16 @@ public class OperationalCostService {
         validateRequest(request);
 
         closingValidationService.validateNotClosed(request.getCostDate());
-        Partner payer = getValidPartner(request.getPaidByPartnerId());
+        Partner payer = request.getPaidByPartnerId() == null
+                ? null
+                : getValidPartner(request.getPaidByPartnerId());
 
-        List<OperationalCostSplitData> splits = request.getSplits()
-                .stream()
-                .map(this::toSplitData)
-                .toList();
+        List<OperationalCostSplitData> splits = request.getSplits() == null
+                ? List.of()
+                : request.getSplits()
+                        .stream()
+                        .map(this::toSplitData)
+                        .toList();
 
         OperationalCost operationalCost = OperationalCost.create(
                 request.getCostDate(),
@@ -65,9 +69,10 @@ public class OperationalCostService {
 
         OperationalCost saved = operationalCostRepository.save(operationalCost);
 
-        // Conta da Empresa: a cost paid by the company itself is company cash
-        // out. In the current model the payer is always a partner (mandatory,
-        // with splits), so this only fires if a company-paid variant exists.
+        // Conta da Empresa: a cost paid by the company itself (no partner
+        // payer) is company cash out, posted in this same transaction. A
+        // partner-paid cost never touches the account - the settlement
+        // between partners is a separate mechanism.
         if (saved.getPaidBy() == null) {
             companyAccountService.recordCompanyOperationalCost(saved);
         }
@@ -88,15 +93,16 @@ public class OperationalCostService {
             throw new IllegalArgumentException("category is required");
         }
 
-        if (request.getPaidByPartnerId() == null) {
-            throw new IllegalArgumentException("paidByPartnerId is required");
-        }
-
         if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("amount must be greater than zero");
         }
 
-        if (request.getSplits() == null || request.getSplits().isEmpty()) {
+        if (request.getPaidByPartnerId() == null) {
+            if (request.getSplits() != null && !request.getSplits().isEmpty()) {
+                throw new IllegalArgumentException(
+                        "splits are not allowed when the company pays the operational cost");
+            }
+        } else if (request.getSplits() == null || request.getSplits().isEmpty()) {
             throw new IllegalArgumentException("operational cost must have at least one split");
         }
     }
