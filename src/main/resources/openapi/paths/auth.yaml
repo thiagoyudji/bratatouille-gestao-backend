@@ -78,6 +78,55 @@ ecommerceRegister:
             schema:
               $ref: '../schemas/auth.yaml#/AuthResponse'
 
+dashboardPassword:
+  put:
+    tags:
+      - Auth
+    operationId: changeOwnPassword
+    summary: Change the authenticated dashboard user's own password
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/auth.yaml#/ChangeOwnPasswordRequest'
+    responses:
+      '200':
+        description: Password changed
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/auth.yaml#/DashboardUserResponse'
+
+dashboardUserPassword:
+  put:
+    tags:
+      - Auth
+    operationId: resetDashboardUserPassword
+    summary: Reset another dashboard user's password (ADMIN only)
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/auth.yaml#/ResetDashboardUserPasswordRequest'
+    responses:
+      '200':
+        description: Password reset
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/auth.yaml#/DashboardUserResponse'
+      '404':
+        description: Dashboard user not found
+
 dashboardUsers:
   get:
     tags:

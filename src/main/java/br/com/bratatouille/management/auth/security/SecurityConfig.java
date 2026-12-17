@@ -55,6 +55,8 @@ public class SecurityConfig {
                         .requestMatchers(POST, "/api/auth/ecommerce/register").permitAll()
                         .requestMatchers(GET, "/api/auth/dashboard/users").hasRole("ADMIN")
                         .requestMatchers(POST, "/api/auth/dashboard/users").hasRole("ADMIN")
+                        .requestMatchers(PUT, "/api/auth/dashboard/password").hasAnyRole("ADMIN", "EMPLOYEE")
+                        .requestMatchers(PUT, "/api/auth/dashboard/users/*/password").hasRole("ADMIN")
                         .requestMatchers(POST, "/api/payments/infinitepay/checkouts").permitAll()
                         .requestMatchers(POST, "/api/payments/webhooks/infinitepay").permitAll()
                         .requestMatchers(GET, "/api/customers/**").hasAnyRole("ADMIN", "CUSTOMER")

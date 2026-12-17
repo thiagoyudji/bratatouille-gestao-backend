@@ -2,9 +2,11 @@ package br.com.bratatouille.management.auth.service;
 
 import br.com.bratatouille.management.auth.dto.AuthResponse;
 import br.com.bratatouille.management.auth.dto.BootstrapAdminRequest;
+import br.com.bratatouille.management.auth.dto.ChangeOwnPasswordRequest;
 import br.com.bratatouille.management.auth.dto.CreateDashboardUserRequest;
 import br.com.bratatouille.management.auth.dto.LoginRequest;
 import br.com.bratatouille.management.auth.dto.RegisterCustomerRequest;
+import br.com.bratatouille.management.auth.dto.ResetDashboardUserPasswordRequest;
 import br.com.bratatouille.management.auth.entity.AuthUser;
 import br.com.bratatouille.management.auth.entity.UserRole;
 import br.com.bratatouille.management.auth.repository.AuthUserRepository;
@@ -18,12 +20,15 @@ import br.com.bratatouille.management.customer.repository.CustomerProfileReposit
 import br.com.bratatouille.management.common.error.ApiErrorCode;
 import br.com.bratatouille.management.common.error.AuthException;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.EnumSet;
+import java.util.NoSuchElementException;
 import java.util.Set;
 
 @Service
@@ -124,6 +129,67 @@ public class AuthService {
         }
 
         return toResponse(savedUser);
+    }
+
+    @Transactional
+    public AuthUser changeOwnPassword(ChangeOwnPasswordRequest request) {
+        AuthUser user = authUserRepository.findByUsername(currentUsername())
+                .orElseThrow(() -> new AuthException(
+                        HttpStatus.UNAUTHORIZED,
+                        ApiErrorCode.AUTH_INVALID_CREDENTIALS,
+                        "invalid credentials"
+                ));
+
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new AuthException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    ApiErrorCode.AUTH_CURRENT_PASSWORD_MISMATCH,
+                    "current password does not match"
+            );
+        }
+
+        user.changePasswordHash(passwordEncoder.encode(request.newPassword()));
+
+        return authUserRepository.save(user);
+    }
+
+    @Transactional
+    public AuthUser resetDashboardUserPassword(Long userId, ResetDashboardUserPasswordRequest request) {
+        AuthUser actor = authUserRepository.findByUsername(currentUsername())
+                .orElseThrow(() -> new AuthException(
+                        HttpStatus.FORBIDDEN,
+                        ApiErrorCode.FORBIDDEN,
+                        "only ADMIN users can reset passwords"
+                ));
+
+        if (actor.getRole() != UserRole.ADMIN) {
+            throw new AuthException(
+                    HttpStatus.FORBIDDEN,
+                    ApiErrorCode.FORBIDDEN,
+                    "only ADMIN users can reset passwords"
+            );
+        }
+
+        AuthUser target = authUserRepository.findById(userId)
+                .orElseThrow(() -> new NoSuchElementException("Dashboard user not found"));
+
+        if (!DASHBOARD_ROLES.contains(target.getRole())) {
+            throw new IllegalArgumentException("user is not a dashboard user");
+        }
+
+        target.changePasswordHash(passwordEncoder.encode(request.newPassword()));
+
+        return authUserRepository.save(target);
+    }
+
+    private String currentUsername() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            throw new IllegalStateException("authenticated user is required");
+        }
+
+        return authentication.getName();
     }
 
     private AuthResponse authenticate(LoginRequest request, Set<UserRole> allowedRoles) {

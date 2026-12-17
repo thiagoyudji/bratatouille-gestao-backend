@@ -14,6 +14,10 @@ paths:
     $ref: './paths/auth.yaml#/ecommerceRegister'
   /api/auth/dashboard/users:
     $ref: './paths/auth.yaml#/dashboardUsers'
+  /api/auth/dashboard/password:
+    $ref: './paths/auth.yaml#/dashboardPassword'
+  /api/auth/dashboard/users/{userId}/password:
+    $ref: './paths/auth.yaml#/dashboardUserPassword'
 
   /api/customers/me:
     $ref: './paths/customers.yaml#/myCustomerProfile'
@@ -330,5 +334,9 @@ components:
       $ref: './schemas/auth.yaml#/RegisterCustomerRequest'
     CreateDashboardUserRequest:
       $ref: './schemas/auth.yaml#/CreateDashboardUserRequest'
+    ChangeOwnPasswordRequest:
+      $ref: './schemas/auth.yaml#/ChangeOwnPasswordRequest'
+    ResetDashboardUserPasswordRequest:
+      $ref: './schemas/auth.yaml#/ResetDashboardUserPasswordRequest'
     CustomerType:
       $ref: './schemas/customer.yaml#/CustomerType'
