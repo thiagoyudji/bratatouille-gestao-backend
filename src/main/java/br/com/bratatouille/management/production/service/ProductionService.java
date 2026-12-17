@@ -64,7 +64,11 @@ public class ProductionService {
     public ProductionResponse create(ProductionCreateRequest request) {
         validate(request);
 
-        LocalDate productionDate = LocalDate.now();
+        // The kitchen often launches the production after the fact: the
+        // request may carry the real day it happened. Absent = today.
+        LocalDate productionDate = request.getProductionDate() != null
+                ? request.getProductionDate()
+                : LocalDate.now();
         closingValidationService.validateNotClosed(productionDate);
 
         Recipe recipe = recipeRepository.findById(request.getRecipeId())
@@ -261,6 +265,10 @@ public class ProductionService {
         }
         if (request.getProducedQuantity().stripTrailingZeros().scale() > 0) {
             throw new IllegalArgumentException("producedQuantity must be whole units");
+        }
+
+        if (request.getProductionDate() != null && request.getProductionDate().isAfter(LocalDate.now())) {
+            throw new IllegalArgumentException("productionDate cannot be in the future");
         }
     }
 }

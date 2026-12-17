@@ -155,6 +155,74 @@ class ProductionServiceIT {
     }
 
     @Test
+    void createProductionWithExplicitPastDatePersistsAndReadsBack() {
+        Item flour = itemRepository.save(new Item(
+                "Flour Past",
+                ItemType.INGREDIENT,
+                UnitType.G,
+                new BigDecimal("10.000"),
+                new BigDecimal("5.000"),
+                new BigDecimal("18.50"),
+                new BigDecimal("24.90")
+        ));
+
+        Item cake = itemRepository.save(new Item(
+                "Cake Past",
+                ItemType.FINISHED_PRODUCT,
+                UnitType.UN,
+                new BigDecimal("10.000"),
+                new BigDecimal("5.000"),
+                new BigDecimal("18.50"),
+                new BigDecimal("24.90")
+        ));
+
+        seedBratatouillePurchase(flour, new BigDecimal("10.000"), new BigDecimal("20.00"));
+
+        Recipe recipe = recipeRepository.save(Recipe.create(
+                "Cake past recipe",
+                cake,
+                List.of(new ItemQuantityData(flour, new BigDecimal("2.000"), BigDecimal.ONE))
+        ));
+
+        // The kitchen produced five days ago and is only launching it now:
+        // the production must land on the real day, not on the launch day.
+        LocalDate pastDate = LocalDate.now().minusDays(5);
+
+        ProductionCreateRequest request = new ProductionCreateRequest();
+        request.setRecipeId(recipe.getId());
+        request.setProducedQuantity(new BigDecimal("2.000"));
+        request.setProductionDate(pastDate);
+
+        ProductionResponse response = productionService.create(request);
+
+        assertEquals(pastDate, response.getProductionDate());
+        assertEquals(pastDate.plusMonths(6), response.getLotExpirationDate());
+
+        ProductionResponse reread = productionService.findById(response.getId());
+        assertEquals(pastDate, reread.getProductionDate());
+
+        Production persisted = productionRepository.findById(response.getId()).orElseThrow();
+        assertEquals(pastDate, persisted.getProductionDate());
+        assertEquals(pastDate, persisted.getLot().getProductionDate());
+    }
+
+    @Test
+    void createProductionRejectsFutureProductionDate() {
+        long initialProductionCount = productionRepository.count();
+
+        ProductionCreateRequest request = new ProductionCreateRequest();
+        request.setRecipeId(1L);
+        request.setProducedQuantity(new BigDecimal("2.000"));
+        request.setProductionDate(LocalDate.now().plusDays(1));
+
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class, () -> productionService.create(request));
+        assertTrue(ex.getMessage().contains("productionDate"));
+
+        assertEquals(initialProductionCount, productionRepository.count());
+    }
+
+    @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void createProductionRollsBackWhenOutputCreationFailsAfterFirstConsumption() {
         long initialProductionCount = productionRepository.count();

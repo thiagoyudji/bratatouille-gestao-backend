@@ -9,6 +9,10 @@ ProductionCreateRequest:
       format: int64
     producedQuantity:
       type: number
+    productionDate:
+      type: string
+      format: date
+      description: The day the production actually happened in the kitchen. Optional; when absent, today is used. Future dates are refused — a production cannot have happened tomorrow.
     items:
       type: array
       description: Actual ingredient quantities are required when yield is unknown. Packaging is calculated per finished unit from recipe entries; optional packaging quantities override the default to account for losses and must not be lower than the calculated minimum.
