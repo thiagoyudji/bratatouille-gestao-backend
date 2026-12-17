@@ -55,6 +55,8 @@ public class SecurityConfig {
                         .requestMatchers(POST, "/api/auth/ecommerce/register").permitAll()
                         .requestMatchers(GET, "/api/auth/dashboard/users").hasRole("ADMIN")
                         .requestMatchers(POST, "/api/auth/dashboard/users").hasRole("ADMIN")
+                        .requestMatchers(PUT, "/api/auth/dashboard/password").hasAnyRole("ADMIN", "EMPLOYEE")
+                        .requestMatchers(PUT, "/api/auth/dashboard/users/*/password").hasRole("ADMIN")
                         .requestMatchers(POST, "/api/payments/infinitepay/checkouts").permitAll()
                         .requestMatchers(POST, "/api/payments/webhooks/infinitepay").permitAll()
                         .requestMatchers(GET, "/api/customers/**").hasAnyRole("ADMIN", "CUSTOMER")
@@ -65,10 +67,12 @@ public class SecurityConfig {
                         .requestMatchers(GET, "/api/sellable-stocks/**").permitAll()
                         .requestMatchers(POST, "/api/sales-orders").hasAnyRole("ADMIN", "EMPLOYEE")
                         .requestMatchers(PATCH, "/api/sales-orders/*/approve").hasAnyRole("ADMIN", "EMPLOYEE")
+                        .requestMatchers(PATCH, "/api/sales-orders/*/confirm-payment").hasAnyRole("ADMIN", "EMPLOYEE")
                         .requestMatchers(GET, "/api/sales-orders/**").hasAnyRole("ADMIN", "EMPLOYEE")
                         .requestMatchers(GET, "/api/admin/sellable-stocks/**").hasRole("ADMIN")
                         .requestMatchers(PUT, "/api/admin/sellable-stocks/**").hasRole("ADMIN")
                         .requestMatchers("/api/partners/**").hasRole("ADMIN")
+                        .requestMatchers("/api/company-account", "/api/company-account/**").hasRole("ADMIN")
                         .requestMatchers("/api/financial/**", "/api/financial-closings/**").hasRole("ADMIN")
                         .requestMatchers(
                                 "/api/dashboard/**",

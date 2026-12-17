@@ -2,11 +2,15 @@ package br.com.bratatouille.management.auth.controller;
 
 import br.com.bratatouille.management.auth.dto.AuthResponse;
 import br.com.bratatouille.management.auth.dto.BootstrapAdminRequest;
+import br.com.bratatouille.management.auth.dto.ChangeOwnPasswordRequest;
 import br.com.bratatouille.management.auth.dto.CreateDashboardUserRequest;
 import br.com.bratatouille.management.auth.dto.LoginRequest;
 import br.com.bratatouille.management.auth.dto.RegisterCustomerRequest;
+import br.com.bratatouille.management.auth.dto.ResetDashboardUserPasswordRequest;
+import br.com.bratatouille.management.auth.entity.AuthUser;
 import br.com.bratatouille.management.auth.entity.UserRole;
 import br.com.bratatouille.management.auth.service.AuthService;
+import br.com.bratatouille.management.common.mapper.ApiResponseMapperSupport;
 import br.com.bratatouille.management.customer.mapper.CustomerContractMapper;
 import br.com.bratatouille.management.generated.api.AuthApiDelegate;
 import br.com.bratatouille.management.generated.model.DashboardUserResponse;
@@ -63,14 +67,42 @@ public class AuthApiDelegateImpl implements AuthApiDelegate {
 
     @Override
     public ResponseEntity<List<DashboardUserResponse>> listDashboardUsers() {
-        return ResponseEntity.ok(authService.findDashboardUsers().stream().map(user ->
-                new DashboardUserResponse()
-                        .id(user.getId())
-                        .username(user.getUsername())
-                        .role(DashboardUserResponse.RoleEnum.fromValue(user.getRole().name()))
-                        .active(user.getActive())
-                        .createdAt(user.getCreatedAt().atOffset(java.time.ZoneOffset.UTC))
-        ).toList());
+        return ResponseEntity.ok(authService.findDashboardUsers().stream()
+                .map(this::toDashboardUserResponse)
+                .toList());
+    }
+
+    @Override
+    public ResponseEntity<DashboardUserResponse> changeOwnPassword(
+            br.com.bratatouille.management.generated.model.ChangeOwnPasswordRequest request
+    ) {
+        AuthUser user = authService.changeOwnPassword(
+                new ChangeOwnPasswordRequest(request.getCurrentPassword(), request.getNewPassword())
+        );
+
+        return ResponseEntity.ok(toDashboardUserResponse(user));
+    }
+
+    @Override
+    public ResponseEntity<DashboardUserResponse> resetDashboardUserPassword(
+            Long userId,
+            br.com.bratatouille.management.generated.model.ResetDashboardUserPasswordRequest request
+    ) {
+        AuthUser user = authService.resetDashboardUserPassword(
+                userId,
+                new ResetDashboardUserPasswordRequest(request.getNewPassword())
+        );
+
+        return ResponseEntity.ok(toDashboardUserResponse(user));
+    }
+
+    private DashboardUserResponse toDashboardUserResponse(AuthUser user) {
+        return new DashboardUserResponse()
+                .id(user.getId())
+                .username(user.getUsername())
+                .role(DashboardUserResponse.RoleEnum.fromValue(user.getRole().name()))
+                .active(user.getActive())
+                .createdAt(ApiResponseMapperSupport.toUtc(user.getCreatedAt()));
     }
 
     private BootstrapAdminRequest toDomainRequest(br.com.bratatouille.management.generated.model.BootstrapAdminRequest request) {
