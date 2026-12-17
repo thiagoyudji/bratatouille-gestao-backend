@@ -47,6 +47,12 @@ public class RecipeItem {
         return new RecipeItem(recipe, item, quantity);
     }
 
+    public void updateQuantity(BigDecimal quantity) {
+        validateQuantity(quantity);
+
+        this.quantity = quantity;
+    }
+
     private static void validate(
             Recipe recipe,
             Item item,
@@ -60,10 +66,13 @@ public class RecipeItem {
             throw new IllegalArgumentException("item is required");
         }
 
+        validateQuantity(quantity);
+    }
+
+    private static void validateQuantity(BigDecimal quantity) {
         if (quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("quantity must be greater than zero");
         }
-
     }
 
     public Long getId() {
