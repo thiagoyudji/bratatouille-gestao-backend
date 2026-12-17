@@ -4,6 +4,7 @@ import br.com.bratatouille.management.generated.api.RecipesApiDelegate;
 import br.com.bratatouille.management.generated.model.RecipeCreateRequest;
 import br.com.bratatouille.management.generated.model.RecipeResponse;
 import br.com.bratatouille.management.generated.model.RecipeUpdateRequest;
+import br.com.bratatouille.management.generated.model.RecipeVersionResponse;
 import br.com.bratatouille.management.recipe.service.RecipeService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
@@ -37,6 +38,11 @@ public class RecipeApiDelegateImpl implements RecipesApiDelegate {
     @Override
     public ResponseEntity<RecipeResponse> updateRecipe(Long id, RecipeUpdateRequest request) {
         return ResponseEntity.ok(recipeService.update(id, request));
+    }
+
+    @Override
+    public ResponseEntity<List<RecipeVersionResponse>> findRecipeVersions(Long id) {
+        return ResponseEntity.ok(recipeService.findVersions(id));
     }
 
     @Override

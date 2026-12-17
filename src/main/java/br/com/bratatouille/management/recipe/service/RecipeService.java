@@ -4,15 +4,22 @@ import br.com.bratatouille.management.generated.model.RecipeCreateRequest;
 import br.com.bratatouille.management.generated.model.RecipeItemRequest;
 import br.com.bratatouille.management.generated.model.RecipeResponse;
 import br.com.bratatouille.management.generated.model.RecipeUpdateRequest;
+import br.com.bratatouille.management.generated.model.RecipeVersionResponse;
 import br.com.bratatouille.management.item.entity.Item;
 import br.com.bratatouille.management.item.entity.ItemType;
 import br.com.bratatouille.management.item.entity.UnitType;
 import br.com.bratatouille.management.item.repository.ItemRepository;
 import br.com.bratatouille.management.recipe.domain.ItemQuantityData;
 import br.com.bratatouille.management.recipe.entity.Recipe;
+import br.com.bratatouille.management.recipe.entity.RecipeVersion;
 import br.com.bratatouille.management.recipe.mapper.RecipeMapper;
+import br.com.bratatouille.management.recipe.mapper.RecipeVersionMapper;
 import br.com.bratatouille.management.recipe.repository.RecipeRepository;
+import br.com.bratatouille.management.recipe.repository.RecipeVersionRepository;
 import br.com.bratatouille.management.sellableStock.service.SellableStockService;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,17 +33,23 @@ public class RecipeService {
     private final ItemRepository itemRepository;
     private final RecipeMapper recipeMapper;
     private final SellableStockService sellableStockService;
+    private final RecipeVersionRepository recipeVersionRepository;
+    private final RecipeVersionMapper recipeVersionMapper;
 
     public RecipeService(
             RecipeRepository recipeRepository,
             ItemRepository itemRepository,
             RecipeMapper recipeMapper,
-            SellableStockService sellableStockService
+            SellableStockService sellableStockService,
+            RecipeVersionRepository recipeVersionRepository,
+            RecipeVersionMapper recipeVersionMapper
     ) {
         this.recipeRepository = recipeRepository;
         this.itemRepository = itemRepository;
         this.recipeMapper = recipeMapper;
         this.sellableStockService = sellableStockService;
+        this.recipeVersionRepository = recipeVersionRepository;
+        this.recipeVersionMapper = recipeVersionMapper;
     }
 
     @Transactional
@@ -57,6 +70,8 @@ public class RecipeService {
         );
 
         Recipe saved = recipeRepository.save(recipe);
+
+        recordVersion(saved, 1);
 
         return recipeMapper.toResponse(saved);
     }
@@ -93,7 +108,40 @@ public class RecipeService {
                 itemsData
         );
 
+        Integer maxVersion = recipeVersionRepository.findMaxVersionNumber(recipe.getId());
+        recordVersion(recipe, maxVersion == null ? 1 : maxVersion + 1);
+
         return recipeMapper.toResponse(recipe);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RecipeVersionResponse> findVersions(Long id) {
+        Recipe recipe = findRecipe(id);
+
+        return recipeVersionRepository.findByRecipeIdOrderByVersionNumberDesc(recipe.getId())
+                .stream()
+                .map(recipeVersionMapper::toResponse)
+                .toList();
+    }
+
+    private void recordVersion(Recipe recipe, int versionNumber) {
+        recipeVersionRepository.save(
+                RecipeVersion.snapshotOf(recipe, versionNumber, currentUsername())
+        );
+    }
+
+    private String currentUsername() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+
+        if (authentication == null
+                || authentication instanceof AnonymousAuthenticationToken
+                || !authentication.isAuthenticated()
+                || authentication.getName() == null
+                || authentication.getName().isBlank()) {
+            return null;
+        }
+
+        return authentication.getName();
     }
 
     @Transactional

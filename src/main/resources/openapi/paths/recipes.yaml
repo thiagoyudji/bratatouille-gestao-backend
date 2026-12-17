@@ -80,6 +80,29 @@ recipeById:
             schema:
               $ref: '../schemas/recipe.yaml#/RecipeResponse'
 
+recipeVersions:
+  get:
+    tags:
+      - Recipes
+    operationId: findRecipeVersions
+    summary: List recipe versions, newest first
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    responses:
+      '200':
+        description: Recipe versions found
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '../schemas/recipe.yaml#/RecipeVersionResponse'
+
 activateRecipe:
   patch:
     tags:

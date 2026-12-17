@@ -100,3 +100,35 @@ RecipeResponse:
     updatedAt:
       type: string
       format: date-time
+
+RecipeVersionResponse:
+  type: object
+  description: Immutable snapshot of a recipe card as it became effective at a point in time. Versions are append-only and are returned newest first.
+  properties:
+    versionNumber:
+      type: integer
+      format: int32
+      description: Sequential version number within the recipe, starting at 1.
+    name:
+      type: string
+    outputItemId:
+      type: integer
+      format: int64
+    outputItemName:
+      type: string
+    yieldQuantity:
+      type: number
+      nullable: true
+      description: Optional reference finished units; null means unknown.
+    changedBy:
+      type: string
+      nullable: true
+      description: Dashboard username who saved this version; null for versions recorded before this tracking existed.
+    createdAt:
+      type: string
+      format: date-time
+      description: When this version became effective.
+    items:
+      type: array
+      items:
+        $ref: '#/RecipeItemResponse'
