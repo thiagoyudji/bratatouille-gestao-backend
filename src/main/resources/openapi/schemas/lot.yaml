@@ -23,3 +23,75 @@ LotResponse:
     createdAt:
       type: string
       format: date-time
+LotExpiryResponse:
+  type: object
+  description: One production lot in the expiry report - what is still on hand and what that stock cost.
+  properties:
+    lotId:
+      type: integer
+      format: int64
+    productionId:
+      type: integer
+      format: int64
+    itemId:
+      type: integer
+      format: int64
+    itemName:
+      type: string
+    productionDate:
+      type: string
+      format: date
+    expirationDate:
+      type: string
+      format: date
+    daysRemaining:
+      type: integer
+      format: int64
+      description: Days until expiration from the reference date; negative when the lot is already expired.
+    expired:
+      type: boolean
+      description: True when the expiration date is before the reference date.
+    producedQuantity:
+      type: number
+      description: Quantity the production originally yielded.
+    quantityOnHand:
+      type: number
+      description: Quantity still in stock from this lot (the production stock lot's remaining quantity).
+    unitCost:
+      type: number
+      description: Real unit cost of the lot (the price actually paid for the inputs the production consumed).
+    totalCostValue:
+      type: number
+      description: Money still sitting in this lot - quantity on hand at the lot's real unit cost.
+    costIncomplete:
+      type: boolean
+      description: True when part of the production's consumed inputs had no lot cost to price them, so the lot cost is a floor, not the full cost.
+
+LotExpiryReportResponse:
+  type: object
+  description: Production lots already expired or expiring within the horizon, with the money sitting in them.
+  properties:
+    referenceDate:
+      type: string
+      format: date
+    horizonDays:
+      type: integer
+    totalQuantityOnHand:
+      type: number
+      description: Sum of the quantities on hand of every listed lot.
+    totalValueAtRisk:
+      type: number
+      description: Sum of the cost values still sitting in every listed lot.
+    expiredQuantity:
+      type: number
+      description: Quantity on hand in lots already expired.
+    expiredValue:
+      type: number
+      description: Cost value sitting in lots already expired.
+    hasCostIncomplete:
+      type: boolean
+      description: True when at least one listed lot has an incomplete cost.
+    lots:
+      type: array
+      items:
+        $ref: '#/LotExpiryResponse'

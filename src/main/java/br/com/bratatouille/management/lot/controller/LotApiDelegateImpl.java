@@ -1,6 +1,7 @@
 package br.com.bratatouille.management.lot.controller;
 
 import br.com.bratatouille.management.generated.api.LotsApiDelegate;
+import br.com.bratatouille.management.generated.model.LotExpiryReportResponse;
 import br.com.bratatouille.management.generated.model.LotResponse;
 import br.com.bratatouille.management.lot.service.LotService;
 import org.springframework.http.ResponseEntity;
@@ -36,6 +37,11 @@ public class LotApiDelegateImpl implements LotsApiDelegate {
     @Override
     public ResponseEntity<List<LotResponse>> findLotsByItemId(Long itemId) {
         return ResponseEntity.ok(lotService.findByItemId(itemId));
+    }
+
+    @Override
+    public ResponseEntity<LotExpiryReportResponse> findExpiringSoonLots(Integer days) {
+        return ResponseEntity.ok(lotService.findExpiringSoon(days));
     }
 
     @Override

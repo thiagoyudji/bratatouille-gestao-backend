@@ -22,6 +22,8 @@ public interface StockLotRepository extends JpaRepository<StockLot, Long> {
 
     Optional<StockLot> findByProductionId(Long productionId);
 
+    List<StockLot> findByProductionIdIn(List<Long> productionIds);
+
     @Query("select coalesce(sum(l.remainingQuantity * l.unitPrice), 0) from StockLot l where l.item.id = :itemId")
     BigDecimal sumRemainingValueByItemId(@Param("itemId") Long itemId);
 
