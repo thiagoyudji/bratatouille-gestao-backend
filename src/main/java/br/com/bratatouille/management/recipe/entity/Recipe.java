@@ -12,6 +12,10 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Entity
 @Table(name = "recipes")
@@ -95,20 +99,36 @@ public class Recipe {
     }
 
     private void replaceItems(List<ItemQuantityData> itemsData) {
-        this.items.clear();
-
         itemsData.forEach(itemData -> {
             if (!Boolean.TRUE.equals(itemData.item().isActive())) {
                 throw new IllegalArgumentException("recipe input item must be active");
             }
+        });
 
-            RecipeItem recipeItem = RecipeItem.create(
-                    this,
-                    itemData.item(),
-                    itemData.quantity()
-            );
+        Map<Long, RecipeItem> existingByItemId = this.items.stream()
+                .collect(Collectors.toMap(
+                        recipeItem -> recipeItem.getItem().getId(),
+                        Function.identity()
+                ));
 
-            this.items.add(recipeItem);
+        Set<Long> incomingItemIds = itemsData.stream()
+                .map(itemData -> itemData.item().getId())
+                .collect(Collectors.toSet());
+
+        this.items.removeIf(recipeItem -> !incomingItemIds.contains(recipeItem.getItem().getId()));
+
+        itemsData.forEach(itemData -> {
+            RecipeItem existing = existingByItemId.get(itemData.item().getId());
+
+            if (existing != null) {
+                existing.updateQuantity(itemData.quantity());
+            } else {
+                this.items.add(RecipeItem.create(
+                        this,
+                        itemData.item(),
+                        itemData.quantity()
+                ));
+            }
         });
     }
 
