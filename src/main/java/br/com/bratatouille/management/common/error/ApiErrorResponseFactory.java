@@ -1,5 +1,6 @@
 package br.com.bratatouille.management.common.error;
 
+import br.com.bratatouille.management.common.web.TraceIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -10,7 +11,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
-import java.util.UUID;
 
 @Component
 public class ApiErrorResponseFactory {
@@ -197,17 +197,15 @@ public class ApiErrorResponseFactory {
     }
 
     private String resolveTraceId(HttpServletRequest request) {
-        String requestId = request.getHeader("X-Request-Id");
-        if (StringUtils.hasText(requestId)) {
-            return requestId;
+        // TraceIdFilter resolved the id at the start of the request and
+        // stored it here (and in the MDC): the id printed in the logs is
+        // the same one returned in this body.
+        Object attribute = request.getAttribute(TraceIdFilter.TRACE_ID_ATTRIBUTE);
+        if (attribute instanceof String traceId && StringUtils.hasText(traceId)) {
+            return traceId;
         }
 
-        String correlationId = request.getHeader("X-Correlation-Id");
-        if (StringUtils.hasText(correlationId)) {
-            return correlationId;
-        }
-
-        return UUID.randomUUID().toString().replace("-", "");
+        return TraceIdFilter.resolveTraceId(request);
     }
 
     private String translateFieldMessage(String field, String code, String defaultMessage) {
