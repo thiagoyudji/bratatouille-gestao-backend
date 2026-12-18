@@ -129,6 +129,8 @@ paths:
     $ref: './paths/lots.yaml#/lotsByItemId'
   /api/lots/expiring:
     $ref: './paths/lots.yaml#/expiringLots'
+  /api/lots/expiring-soon:
+    $ref: './paths/lots.yaml#/expiringSoonLots'
 
   /api/stocks/alerts:
     $ref: './paths/stocks.yaml#/stockAlerts'
@@ -292,6 +294,10 @@ components:
 
     LotResponse:
       $ref: './schemas/lot.yaml#/LotResponse'
+    LotExpiryResponse:
+      $ref: './schemas/lot.yaml#/LotExpiryResponse'
+    LotExpiryReportResponse:
+      $ref: './schemas/lot.yaml#/LotExpiryReportResponse'
 
     StockAlertResponse:
       $ref: './schemas/stock.yaml#/StockAlertResponse'

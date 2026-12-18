@@ -16,4 +16,7 @@ public interface LotRepository extends JpaRepository<Lot, Long> {
     List<Lot> findByItemIdOrderByExpirationDateAsc(Long itemId);
 
     List<Lot> findByExpirationDateBetweenOrderByExpirationDateAsc(LocalDate startDate, LocalDate endDate);
+
+    /** Every lot expiring up to the given date (expired ones included), soonest first. */
+    List<Lot> findByExpirationDateLessThanEqualOrderByExpirationDateAsc(LocalDate expirationDate);
 }

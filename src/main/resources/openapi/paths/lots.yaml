@@ -107,3 +107,26 @@ expiringLots:
               type: array
               items:
                 $ref: '../schemas/lot.yaml#/LotResponse'
+
+expiringSoonLots:
+  get:
+    tags:
+      - Lots
+    operationId: findExpiringSoonLots
+    summary: Expiry report - lots expired or expiring within the horizon, with quantity on hand and cost value
+    parameters:
+      - name: days
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 60
+    responses:
+      '200':
+        description: Expiry report found
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/lot.yaml#/LotExpiryReportResponse'
+
