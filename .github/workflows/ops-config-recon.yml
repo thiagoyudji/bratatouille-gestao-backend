@@ -32,7 +32,7 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/recon_key
           chmod 600 ~/.ssh/recon_key
-          
+
       - name: Dump da configuracao
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -81,6 +81,22 @@ jobs:
           echo "########## CRONTAB DEPLOY ##########"
           echo "=====CRONTAB: deploy ====="
           crontab -l 2>/dev/null || echo "(sem crontab)"
+          echo "########## DIRETORIOS E SERVICOS EFETIVOS ##########"
+          for d in /opt/stacks/*/; do
+            echo "=====LS: $d ====="
+            ls -la "$d"
+          done
+          echo "=====DOCKER PS ====="
+          docker ps --format '{{.Names}} | {{.Image}} | {{.Status}}' < /dev/null
+          echo "=====SERVICOS EFETIVOS GESTAO ====="
+          (cd /opt/stacks/gestao && docker compose config --services 2>&1) < /dev/null || true
+          echo "=====SERVICOS EFETIVOS CAMARADA ====="
+          (cd /opt/stacks/camarada && docker compose config --services 2>&1) < /dev/null || true
+          for d in /opt/stacks/*/; do
+            for f in "$d"compose.yml "$d"compose.yaml; do
+              [ -f "$f" ] && dump "$f"
+            done
+          done
           echo "=====FIM RECON ====="
           REMOTO
           ssh -i ~/.ssh/recon_key -o StrictHostKeyChecking=accept-new -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" 'bash -s' < recon-remoto.sh
