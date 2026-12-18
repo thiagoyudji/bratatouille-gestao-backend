@@ -111,15 +111,17 @@ public class SalesOrderService {
         return salesOrderMapper.toResponse(saved);
     }
 
+    @Transactional(readOnly = true)
     public List<SalesOrderResponse> findAll() {
-        return salesOrderRepository.findAll()
+        return salesOrderRepository.findAllWithItems()
                 .stream()
                 .map(salesOrderMapper::toResponse)
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public SalesOrderResponse findById(Long id) {
-        SalesOrder salesOrder = salesOrderRepository.findById(id)
+        SalesOrder salesOrder = salesOrderRepository.findByIdWithItems(id)
                 .orElseThrow(() -> new NoSuchElementException("Sales order not found"));
 
         return salesOrderMapper.toResponse(salesOrder);
