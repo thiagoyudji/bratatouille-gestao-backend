@@ -1,0 +1,144 @@
+# QA RESTORE MENSAL DO BACKUP — Gestao (item aprovado pelo Thiago, P1, 2026-12-17).
+# Rotina sem agente no caminho: pega o dump diario mais recente da Gestao na VPS,
+# restaura num banco DESCARTAVEL (prefixo restore_drill_), confere integridade e apaga
+# o banco no fim — sempre, inclusive em falha. A base de producao NUNCA e alvo.
+# APLICAR EM: thiagoyudji/bratatouille-gestao-backend -> .github/workflows/qa-restore-backup.yml
+# Horario: dia 1 de cada mes, 06:10 America/Sao_Paulo = 09:10 UTC — depois do dump das
+# 03:15 e fora das janelas das baterias (04:20/04:50/05:20/05:35).
+# Relatorio: job summary + artifact (30d). Falha = run vermelha (e-mail do GitHub) +
+# issue automatica [QA] com a label qa-bug.
+# Sem trava de novidade: roda todo mes por desenho (o dump e sempre novo).
+
+name: QA - Restore mensal do backup (Gestao)
+
+on:
+  schedule:
+    - cron: "10 9 1 * *"
+  workflow_dispatch:
+
+concurrency:
+  group: qa-restore-backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  restore:
+    name: Restore drill (dump -> banco descartavel)
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 30
+    steps:
+      - name: Prepara SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/drill_key
+          chmod 600 ~/.ssh/drill_key
+          ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Drill de restore na VPS
+        id: drill
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          cat > drill-remoto.sh <<'REMOTO'
+          set -u
+          DUMP="$(ls -t /opt/backups/gestao/daily/*.sql.gz 2>/dev/null | head -n 1)"
+          if [ -z "$DUMP" ]; then echo "DRILL_FALHA: nenhum dump encontrado"; exit 1; fi
+          SCRATCH="restore_drill_$(date +%Y%m%d)"
+          case "$SCRATCH" in
+            restore_drill_*) : ;;
+            *) echo "DRILL_FALHA: nome de banco invalido ($SCRATCH)"; exit 1 ;;
+          esac
+          if [ "$SCRATCH" = "bratatouille_management" ]; then echo "DRILL_FALHA: alvo proibido"; exit 1; fi
+          cleanup() {
+            docker exec gestao-db-1 psql -U gestao -d bratatouille_management -q -t -A -c "DROP DATABASE IF EXISTS \"$SCRATCH\";" < /dev/null >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          cleanup
+          if ! docker exec gestao-db-1 psql -U gestao -d bratatouille_management -q -c "CREATE DATABASE \"$SCRATCH\";" < /dev/null; then
+            echo "DRILL_FALHA: nao consegui criar o banco descartavel"; exit 1
+          fi
+          if gunzip -c "$DUMP" | docker exec -i gestao-db-1 psql -U gestao -d "$SCRATCH" -v ON_ERROR_STOP=1 -q > /tmp/drill-restore.log 2>&1; then
+            echo "RESTORE: OK"
+          else
+            echo "RESTORE: FALHOU"
+            tail -n 20 /tmp/drill-restore.log
+            exit 1
+          fi
+          TABELAS="$(docker exec gestao-db-1 psql -U gestao -d "$SCRATCH" -q -t -A -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';" < /dev/null | tr -d ' ')"
+          SEQS="$(docker exec gestao-db-1 psql -U gestao -d "$SCRATCH" -q -t -A -c "SELECT count(*) FROM information_schema.sequences WHERE sequence_schema='public';" < /dev/null | tr -d ' ')"
+          echo "DUMP: $DUMP"
+          echo "DUMP_BYTES: $(stat -c %s "$DUMP")"
+          echo "TABELAS: $TABELAS"
+          echo "SEQUENCIAS: $SEQS"
+          for t in purchases items recipes; do
+            C="$(docker exec gestao-db-1 psql -U gestao -d "$SCRATCH" -q -t -A -c "SELECT count(*) FROM \"$t\";" < /dev/null 2>/dev/null | tr -d ' ')"
+            echo "LINHAS_${t}: ${C:-ERRO}"
+          done
+          if [ "${TABELAS:-0}" -lt 20 ]; then echo "DRILL_FALHA: tabelas abaixo do piso de sanidade ($TABELAS)"; exit 1; fi
+          echo "DRILL_OK"
+          REMOTO
+          ssh -i ~/.ssh/drill_key -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" 'bash -s' < drill-remoto.sh > drill-output.txt 2>&1
+          code=$?
+          cat drill-output.txt
+          exit $code
+
+      - name: Resumo do drill
+        if: always()
+        run: |
+          {
+            echo "## QA — restore mensal do backup (Gestao)"
+            echo ""
+            if [ -f drill-output.txt ]; then
+              grep -E '^(DUMP|DUMP_BYTES|TABELAS|SEQUENCIAS|LINHAS_|RESTORE|DRILL_)' drill-output.txt || true
+            else
+              echo "Sem saida do drill (falha antes da execucao remota)."
+            fi
+            echo ""
+            echo "- Resultado do passo do drill: ${{ steps.drill.outcome }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Saida completa do drill (artifact)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: restore-drill-${{ github.run_id }}
+          path: drill-output.txt
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Remove a chave temporaria
+        if: always()
+        run: rm -f ~/.ssh/drill_key
+
+      - name: Abre issue [QA] na falha
+        if: failure() && steps.drill.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh label create qa-bug --color B60205 --description "Bug encontrado pelo QA automatizado" --force || true
+          HOJE="$(TZ=America/Sao_Paulo date +%F)"
+          TITULO="[QA] Restore mensal do backup falhou — $HOJE"
+          JA="$(gh issue list --state open --limit 100 --json title --jq ".[] | select(.title == \"$TITULO\") | .number" | head -n 1 || true)"
+          if [ -n "$JA" ]; then
+            echo "Issue ja aberta: #$JA — nao duplicando."
+            exit 0
+          fi
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          {
+            echo "O drill mensal de restore do backup da Gestao falhou em $HOJE."
+            echo ""
+            echo "- Run: $RUN_URL"
+            echo "- Saida completa: artifact \`restore-drill-${{ github.run_id }}\` da run."
+            echo ""
+            echo "O backup so esta provado quando o restore passa — tratar como bug de bastidor prioritario."
+          } > issue-body.md
+          gh issue create --title "$TITULO" --label qa-bug --body-file issue-body.md
