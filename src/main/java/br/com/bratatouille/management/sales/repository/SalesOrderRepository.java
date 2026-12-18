@@ -17,6 +17,20 @@ import java.util.Optional;
 @Repository
 public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
 
+    @Query("""
+        SELECT DISTINCT s FROM SalesOrder s
+        LEFT JOIN FETCH s.items
+        ORDER BY s.id
+        """)
+    List<SalesOrder> findAllWithItems();
+
+    @Query("""
+        SELECT s FROM SalesOrder s
+        LEFT JOIN FETCH s.items
+        WHERE s.id = :id
+        """)
+    Optional<SalesOrder> findByIdWithItems(@Param("id") Long id);
+
     Optional<SalesOrder> findByPaymentProviderTransactionId(String paymentProviderTransactionId);
 
     java.util.List<SalesOrder> findBySaleDateBetweenAndPaymentStatus(
