@@ -32,8 +32,7 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/recon_key
           chmod 600 ~/.ssh/recon_key
-          ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-
+          
       - name: Dump da configuracao
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -84,7 +83,7 @@ jobs:
           crontab -l 2>/dev/null || echo "(sem crontab)"
           echo "=====FIM RECON ====="
           REMOTO
-          ssh -i ~/.ssh/recon_key -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" 'bash -s' < recon-remoto.sh
+          ssh -i ~/.ssh/recon_key -o StrictHostKeyChecking=accept-new -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" 'bash -s' < recon-remoto.sh
           code=$?
           rm -f ~/.ssh/recon_key
           exit $code
