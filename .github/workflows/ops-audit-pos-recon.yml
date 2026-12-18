@@ -1,0 +1,80 @@
+# OPS AUDIT POS-RECON — dispatch-only. Esclarece divergencias que o config recon
+# levantou em 18/12: (1) qual rotina de backup realmente roda (ha dois conjuntos de
+# scripts/cron na box); (2) de quais arquivos de compose os containers vivos nasceram
+# (label oficial do Docker); (3) onde mora a agenda 03:15/03:45 do backup provado.
+# Somente leitura. APLICAR EM: bratatouille-gestao-backend -> .github/workflows/ops-audit-pos-recon.yml
+
+name: Ops - Audit pos-recon (backup e compose)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ops-audit-pos-recon
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Audita backup e compose efetivo
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 10
+    steps:
+      - name: Prepara SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/audit_key
+          chmod 600 ~/.ssh/audit_key
+
+      - name: Auditoria remota
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          cat > audit-remoto.sh <<'REMOTO'
+          set -u
+          echo "=====LS /opt/infra ====="
+          ls -la /opt/infra/ 2>&1
+          echo "=====MD5 scripts infra ====="
+          md5sum /opt/infra/*.sh 2>&1
+          echo "=====LS /opt/backups ====="
+          ls -la /opt/backups/ 2>&1
+          echo "=====LS gestao/daily (ultimos) ====="
+          ls -lt /opt/backups/gestao/daily/ 2>&1 | head -n 8
+          echo "=====LS /opt/backups (recentes) ====="
+          ls -lt /opt/backups/ 2>&1 | head -n 12
+          echo "=====CRON.D ====="
+          ls -la /etc/cron.d/ 2>&1
+          grep -l backup /etc/cron.d/* 2>/dev/null | while read -r f; do echo "--- $f"; cat "$f"; done
+          echo "=====TIMERS ====="
+          systemctl list-timers --all --no-pager 2>&1 | head -n 30
+          echo "=====LOG backup (cauda) ====="
+          tail -n 15 /var/log/backup.log 2>&1
+          echo "=====ENV compose na sessao ====="
+          env | grep -i compose || echo "(sem variavel COMPOSE_*)"
+          grep -i compose ~/.bashrc ~/.profile 2>/dev/null || echo "(sem compose no bashrc/profile)"
+          echo "=====LS home deploy ====="
+          ls -la ~/ 2>&1 | head -n 30
+          echo "=====LABELS gestao-backend-1 ====="
+          docker inspect gestao-backend-1 --format '{{index .Config.Labels "com.docker.compose.project.config_files"}} || {{index .Config.Labels "com.docker.compose.project.working_dir"}}' < /dev/null 2>&1
+          echo "=====LABELS gestao-frontend-1 ====="
+          docker inspect gestao-frontend-1 --format '{{index .Config.Labels "com.docker.compose.project.config_files"}} || {{index .Config.Labels "com.docker.compose.project.working_dir"}}' < /dev/null 2>&1
+          echo "=====LABELS camarada-app-1 ====="
+          docker inspect camarada-app-1 --format '{{index .Config.Labels "com.docker.compose.project.config_files"}} || {{index .Config.Labels "com.docker.compose.project.working_dir"}}' < /dev/null 2>&1
+          echo "=====SERVICOS GESTAO env limpo ====="
+          (cd /opt/stacks/gestao && env -i PATH="$PATH" HOME="$HOME" docker compose config --services 2>&1) < /dev/null || true
+          echo "=====RELAY containers ====="
+          docker ps -a --format '{{.Names}} | {{.Status}}' < /dev/null | grep -i relay || echo "(nenhum container relay)"
+          echo "=====FIM AUDIT ====="
+          REMOTO
+          ssh -i ~/.ssh/audit_key -o StrictHostKeyChecking=accept-new -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" 'bash -s' < audit-remoto.sh
+          code=$?
+          rm -f ~/.ssh/audit_key
+          exit $code
