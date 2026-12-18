@@ -200,6 +200,162 @@ SalesOrderResponse:
       type: string
       format: date-time
 
+CustomerSalesOrderCreateRequest:
+  type: object
+  description: Pedido criado pelo cliente autenticado na loja (POST /api/customers/me/orders). O contrato não aceita identidade, tipo de cliente, data nem preços de propósito - o backend resolve o cliente pelo token, deriva PF/PJ do perfil, usa a data do dia e calcula os preços a partir do catálogo. Qualquer campo fora deste contrato é ignorado.
+  required:
+    - items
+  example:
+    deliveryAddress:
+      zipCode: '01001000'
+      street: Rua da Consolação
+      number: '123'
+      neighborhood: Centro
+      state: SP
+      city: São Paulo
+      complement: Apto 12
+    note: Retirar na portaria
+    items:
+      - itemId: 10
+        quantity: 2
+  properties:
+    deliveryAddress:
+      $ref: '#/SalesOrderCustomerAddress'
+    note:
+      type: string
+    items:
+      type: array
+      items:
+        $ref: '#/SalesOrderItemRequest'
+
+GuestSalesOrderCreateRequest:
+  type: object
+  description: Compra de visitante na loja (POST /api/customers/guest/orders), sem login. O contrato traz o carrinho e os dados básicos do comprador (nome, e-mail, telefone opcional, endereço de entrega e observação) - nenhum campo de preço, tipo de cliente ou data. O backend precifica como PF a partir do catálogo, grava o pedido como GUEST e captura os dados num cadastro básico (perfil PF sem usuário de login, não verificável e sem acesso a nada). Se o e-mail já pertencer a uma conta registrada, o pedido nasce sem vínculo com conta alguma.
+  required:
+    - customerName
+    - customerEmail
+    - items
+  example:
+    customerName: Maria Visitante
+    customerEmail: maria@example.com
+    customerPhone: '11999999999'
+    deliveryAddress:
+      zipCode: '01001000'
+      street: Rua da Consolação
+      number: '123'
+      neighborhood: Centro
+      state: SP
+      city: São Paulo
+    note: Retirar na portaria
+    items:
+      - itemId: 10
+        quantity: 2
+  properties:
+    customerName:
+      type: string
+    customerEmail:
+      type: string
+    customerPhone:
+      type: string
+    deliveryAddress:
+      $ref: '#/SalesOrderCustomerAddress'
+    note:
+      type: string
+    items:
+      type: array
+      items:
+        $ref: '#/SalesOrderItemRequest'
+
+CustomerSalesOrderItemResponse:
+  type: object
+  description: Item do pedido na visão do cliente. Não expõe custo nem margem (dados internos da gestão).
+  properties:
+    id:
+      type: integer
+      format: int64
+    itemId:
+      type: integer
+      format: int64
+    itemName:
+      type: string
+    quantity:
+      type: number
+    fulfilledQuantity:
+      type: number
+    missingQuantity:
+      type: number
+    unitPrice:
+      type: number
+    unitPricePf:
+      type: number
+    unitPricePj:
+      type: number
+    totalPrice:
+      type: number
+
+CustomerSalesOrderResponse:
+  type: object
+  description: Pedido na visão do cliente dono do pedido. Mesmos dados comerciais do SalesOrderResponse, sem custo total nem lucro bruto (dados internos da gestão).
+  properties:
+    id:
+      type: integer
+      format: int64
+    saleDate:
+      type: string
+      format: date
+    customerType:
+      $ref: '#/SalesOrderCustomerType'
+    customerName:
+      type: string
+    customerEmail:
+      type: string
+    customerPhone:
+      type: string
+    deliveryAddress:
+      $ref: '#/SalesOrderCustomerAddress'
+    note:
+      type: string
+    paymentStatus:
+      type: string
+      enum:
+        - PENDING
+        - APPROVED
+        - DECLINED
+        - CANCELED
+    paymentProvider:
+      type: string
+    paymentProviderTransactionId:
+      type: string
+    paymentProviderStatus:
+      type: string
+    paymentReceiptUrl:
+      type: string
+    paymentCheckoutUrl:
+      type: string
+    paymentInvoiceSlug:
+      type: string
+    paidAt:
+      type: string
+      format: date-time
+    fulfillmentStatus:
+      type: string
+      enum:
+        - PENDING_APPROVAL
+        - FULFILLED
+        - PENDING_PRODUCTION
+    approvedAt:
+      type: string
+      format: date-time
+    totalAmount:
+      type: number
+    items:
+      type: array
+      items:
+        $ref: '#/CustomerSalesOrderItemResponse'
+    createdAt:
+      type: string
+      format: date-time
+
 SalesOrderProductionNeedResponse:
   type: object
   description: Production demand generated when an approved order cannot be fully covered by the real stock. Missing inputs come from the production simulation for the item's recipe.

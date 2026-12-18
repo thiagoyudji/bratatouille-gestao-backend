@@ -30,3 +30,83 @@ myCustomerProfile:
           application/json:
             schema:
               $ref: '../schemas/customer.yaml#/CustomerProfileResponse'
+
+myCustomerOrders:
+  post:
+    tags:
+      - SalesOrders
+    operationId: createMySalesOrder
+    summary: Create a sales order for the authenticated customer
+    description: Canonical store order creation. CUSTOMER role only. Identity, PF/PJ type, sale date and prices are resolved by the backend from the authenticated profile and the catalog - the request carries items, an optional delivery address and a note only. The order is born PENDING_APPROVAL in the same sales book used by the dashboard; confirmation stays manual. This endpoint takes no payment data and charges nothing - payment is a future phase.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/sales-order.yaml#/CustomerSalesOrderCreateRequest'
+    responses:
+      '200':
+        description: Sales order created
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/sales-order.yaml#/CustomerSalesOrderResponse'
+
+  get:
+    tags:
+      - SalesOrders
+    operationId: findMySalesOrders
+    summary: List the authenticated customer's own sales orders
+    description: CUSTOMER role only. Returns only orders owned by the authenticated customer, newest first. Orders created internally by the dashboard have no owning customer and never appear here.
+    responses:
+      '200':
+        description: Customer sales orders found
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '../schemas/sales-order.yaml#/CustomerSalesOrderResponse'
+
+guestCustomerOrder:
+  post:
+    tags:
+      - SalesOrders
+    operationId: createGuestSalesOrder
+    summary: Create a sales order as a guest (no login)
+    description: Public store checkout for buyers without an account. The request carries the cart items plus the buyer's basic data (name, e-mail, optional phone, delivery address, note). The order is born GUEST at PF prices, computed by the backend from the catalog - no price field exists in the contract. The buyer's data is captured into a BASIC customer record (PF, unverified, with NO login user - it cannot authenticate and grants access to nothing) and the order is linked to it. Collision rule - if the e-mail already belongs to a registered customer account, the order is created unlinked (snapshot data only) and nothing is attached to or exposed from that account. The order is born PENDING_APPROVAL in the same sales book used by the dashboard; confirmation stays manual. This endpoint takes no payment data and charges nothing - payment is a future phase.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/sales-order.yaml#/GuestSalesOrderCreateRequest'
+    responses:
+      '200':
+        description: Sales order created
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/sales-order.yaml#/CustomerSalesOrderResponse'
+
+myCustomerOrderById:
+  get:
+    tags:
+      - SalesOrders
+    operationId: findMySalesOrderById
+    summary: Find one of the authenticated customer's sales orders by id
+    description: CUSTOMER role only. An order owned by another customer answers 404, exactly like a nonexistent order - ownership is never leaked.
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    responses:
+      '200':
+        description: Sales order found
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/sales-order.yaml#/CustomerSalesOrderResponse'

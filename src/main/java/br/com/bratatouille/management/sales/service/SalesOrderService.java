@@ -8,6 +8,7 @@ import br.com.bratatouille.management.generated.model.SalesOrderCreateRequest;
 import br.com.bratatouille.management.generated.model.SalesOrderProductionNeedResponse;
 import br.com.bratatouille.management.generated.model.SalesOrderItemRequest;
 import br.com.bratatouille.management.generated.model.SalesOrderResponse;
+import br.com.bratatouille.management.customer.entity.CustomerProfile;
 import br.com.bratatouille.management.financialClosing.service.FinancialClosingValidationService;
 import br.com.bratatouille.management.companyAccount.service.CompanyAccountService;
 import br.com.bratatouille.management.item.entity.Item;
@@ -74,6 +75,17 @@ public class SalesOrderService {
 
     @Transactional
     public SalesOrderResponse create(SalesOrderCreateRequest request) {
+        return create(request, null);
+    }
+
+    /**
+     * Same creation path as the internal sale, additionally stamping the
+     * owning customer account. Used by the customer-facing store surface;
+     * pricing, sellable-stock and closing invariants are unchanged - the
+     * customer only decides ownership, never price or identity fields.
+     */
+    @Transactional
+    public SalesOrderResponse create(SalesOrderCreateRequest request, CustomerProfile customer) {
         validate(request);
 
         closingValidationService.validateNotClosed(request.getSaleDate());
@@ -99,7 +111,8 @@ public class SalesOrderService {
                 request.getDeliveryAddress() == null ? null : request.getDeliveryAddress().getCity(),
                 request.getDeliveryAddress() == null ? null : request.getDeliveryAddress().getComplement(),
                 request.getNote(),
-                itemsData
+                itemsData,
+                customer
         );
 
         SalesOrder saved = salesOrderRepository.save(salesOrder);

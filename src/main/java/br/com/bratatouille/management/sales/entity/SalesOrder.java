@@ -1,6 +1,7 @@
 package br.com.bratatouille.management.sales.entity;
 
 import br.com.bratatouille.management.common.util.MoneyUtils;
+import br.com.bratatouille.management.customer.entity.CustomerProfile;
 import br.com.bratatouille.management.sales.domain.SalesOrderItemData;
 import jakarta.persistence.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -52,6 +53,18 @@ public class SalesOrder {
     private String deliveryComplement;
 
     private String note;
+
+    /**
+     * Owning customer profile, set only for store orders: the authenticated
+     * customer's own profile, or the BASIC record captured from a guest
+     * checkout. Internal dashboard sales have no owner (null). Guest orders
+     * whose e-mail collides with a registered account are also left unlinked
+     * (null). Only orders linked to a profile with a login user ever show up
+     * in a customer's order list - the queries filter by that profile.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "customer_id")
+    private CustomerProfile customer;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -110,7 +123,8 @@ public class SalesOrder {
             String deliveryState,
             String deliveryCity,
             String deliveryComplement,
-            String note
+            String note,
+            CustomerProfile customer
     ) {
         if (saleDate == null) {
             throw new IllegalArgumentException("saleDate is required");
@@ -133,6 +147,7 @@ public class SalesOrder {
         this.deliveryCity = deliveryCity;
         this.deliveryComplement = deliveryComplement;
         this.note = note;
+        this.customer = customer;
         this.paymentStatus = SalesPaymentStatus.PENDING;
         this.fulfillmentStatus = SalesFulfillmentStatus.PENDING_APPROVAL;
     }
@@ -153,6 +168,42 @@ public class SalesOrder {
             String note,
             List<SalesOrderItemData> itemsData
     ) {
+        return create(
+                saleDate,
+                customerType,
+                customerName,
+                customerEmail,
+                customerPhone,
+                deliveryZipCode,
+                deliveryStreet,
+                deliveryNumber,
+                deliveryNeighborhood,
+                deliveryState,
+                deliveryCity,
+                deliveryComplement,
+                note,
+                itemsData,
+                null
+        );
+    }
+
+    public static SalesOrder create(
+            LocalDate saleDate,
+            SalesCustomerType customerType,
+            String customerName,
+            String customerEmail,
+            String customerPhone,
+            String deliveryZipCode,
+            String deliveryStreet,
+            String deliveryNumber,
+            String deliveryNeighborhood,
+            String deliveryState,
+            String deliveryCity,
+            String deliveryComplement,
+            String note,
+            List<SalesOrderItemData> itemsData,
+            CustomerProfile customer
+    ) {
         if (itemsData == null || itemsData.isEmpty()) {
             throw new IllegalArgumentException("sale must have at least one item");
         }
@@ -170,7 +221,8 @@ public class SalesOrder {
                 deliveryState,
                 deliveryCity,
                 deliveryComplement,
-                note
+                note,
+                customer
         );
 
         itemsData.forEach(itemData -> salesOrder.items.add(
@@ -234,6 +286,8 @@ public class SalesOrder {
     public String getDeliveryComplement() { return deliveryComplement; }
 
     public String getNote() { return note; }
+
+    public CustomerProfile getCustomer() { return customer; }
 
     public SalesPaymentStatus getPaymentStatus() { return paymentStatus; }
 
