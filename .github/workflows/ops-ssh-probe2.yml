@@ -1,0 +1,59 @@
+name: Ops - Sonda SSH 2 (cliente x servidor)
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  sonda2:
+    name: Sonda SSH 2 (loop raw, appleboy, visao do servidor)
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 10
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_PORT: ${{ secrets.VPS_PORT }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+    steps:
+      - name: Prepara chave
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/probe_key
+          chmod 600 ~/.ssh/probe_key
+          ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+      - name: Loop raw ssh (10 tentativas)
+        run: |
+          OK=0; RECUSADO=0; OUTRO=0
+          for i in $(seq 1 10); do
+            if ssh -i ~/.ssh/probe_key -p "$VPS_PORT" -o BatchMode=yes -o ConnectTimeout=6 "$VPS_USER@$VPS_HOST" true 2>ssh-err.txt; then
+              echo "tentativa $i: OK"; OK=$((OK+1))
+            elif grep -q "Connection refused" ssh-err.txt; then
+              echo "tentativa $i: RECUSADO"; RECUSADO=$((RECUSADO+1))
+            else
+              echo "tentativa $i: OUTRO ($(head -c 120 ssh-err.txt))"; OUTRO=$((OUTRO+1))
+            fi
+            sleep 3
+          done
+          echo "LOOP_RESULTADO: OK=$OK RECUSADO=$RECUSADO OUTRO=$OUTRO"
+      - name: Visao do servidor via appleboy
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          port: ${{ secrets.VPS_PORT }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            echo "=====SS====="
+            ss -tlnp 2>/dev/null | grep -E 'ssh|:22' || ss -tln | head -n 20
+            echo "=====SERVICOS====="
+            systemctl is-active ssh || true
+            systemctl is-active ssh.socket || true
+            echo "=====FAIL2BAN====="
+            fail2ban-client status sshd 2>/dev/null || echo "sem fail2ban-client"
+            echo "=====MAXSTARTUPS====="
+            grep -ri "maxstartups" /etc/ssh/sshd_config /etc/ssh/sshd_config.d/ 2>/dev/null || echo "maxstartups: padrao"
+            echo "=====JOURNAL SSH (ultimos 15 min)====="
+            journalctl -u ssh -u ssh.socket --since "-15 min" --no-pager 2>/dev/null | tail -n 30 || echo "sem journal"
+            echo "=====FIM VISAO====="
