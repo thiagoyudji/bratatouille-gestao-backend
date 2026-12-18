@@ -26,6 +26,7 @@ import br.com.bratatouille.management.purchase.mapper.PurchaseMapper;
 import br.com.bratatouille.management.purchase.repository.PurchaseRepository;
 import br.com.bratatouille.management.generated.model.PendingReimbursementResponse;
 import br.com.bratatouille.management.generated.model.PurchaseConvertRequest;
+import br.com.bratatouille.management.generated.model.PurchaseDetailsUpdateRequest;
 import br.com.bratatouille.management.generated.model.PurchaseReimbursementRequest;
 import br.com.bratatouille.management.purchase.domain.PartnerPercentageData;
 import br.com.bratatouille.management.purchase.entity.PurchaseReimbursement;
@@ -235,6 +236,32 @@ public class PurchaseService {
         List<PurchaseSplitData> splits = resolveConversionSplits(request, purchase.getTotalAmount());
 
         purchase.convertToSplit(splits, convertedBy, java.time.LocalDateTime.now());
+
+        return purchaseMapper.toResponse(purchaseRepository.save(purchase));
+    }
+
+    /**
+     * Corrects only the descriptive fields of a purchase (supplier, note):
+     * a field absent from the request keeps its current value, a field
+     * present replaces it. Deliberately NO closing validation here —
+     * unlike create, convertToSplit and changePayer, this correction moves
+     * no money, changes no aggregate and posts no company-account
+     * movement, and its use case is fixing purchases whose period may
+     * already be closed (e.g. purchase #4's supplier, recorded
+     * unidentified and later confirmed as Assaí).
+     */
+    @Transactional
+    public PurchaseResponse updateDetails(Long purchaseId, PurchaseDetailsUpdateRequest request) {
+        if (request == null
+                || (request.getSupplier() == null && request.getNote() == null)) {
+            throw new IllegalArgumentException(
+                    "at least one of supplier or note must be provided");
+        }
+
+        Purchase purchase = purchaseRepository.findById(purchaseId)
+                .orElseThrow(() -> new NoSuchElementException("Purchase not found"));
+
+        purchase.updateDetails(request.getSupplier(), request.getNote());
 
         return purchaseMapper.toResponse(purchaseRepository.save(purchase));
     }

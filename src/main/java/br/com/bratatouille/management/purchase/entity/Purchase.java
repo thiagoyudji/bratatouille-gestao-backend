@@ -402,6 +402,36 @@ public class Purchase {
         this.convertedAt = convertedAt;
     }
 
+    /**
+     * Corrects the descriptive fields of the purchase: supplier and note.
+     * A null argument keeps the current value; a non-null argument replaces
+     * it (the note may be emptied with an explicit empty string). Nothing
+     * else is reachable from here — total, items, payer and date do not
+     * change — and no period-closing rule applies: a descriptive correction
+     * moves no money and changes no aggregate, so it stays possible for
+     * purchases of already-closed periods, which is precisely its use case
+     * (e.g. purchase #4, whose supplier was recorded unidentified and later
+     * confirmed as Assaí). Validation runs before any mutation, so a
+     * refused correction leaves the purchase untouched.
+     */
+    public void updateDetails(String supplier, String note) {
+        if (supplier != null) {
+            if (supplier.isBlank()) {
+                throw new IllegalArgumentException("supplier is required");
+            }
+            if (supplier.length() > 255) {
+                throw new IllegalArgumentException("supplier must have at most 255 characters");
+            }
+        }
+
+        if (supplier != null) {
+            this.supplier = supplier;
+        }
+        if (note != null) {
+            this.note = note;
+        }
+    }
+
     public String getSupplier() {
         return supplier;
     }
