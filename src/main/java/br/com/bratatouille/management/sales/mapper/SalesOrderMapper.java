@@ -1,5 +1,7 @@
 package br.com.bratatouille.management.sales.mapper;
 
+import br.com.bratatouille.management.generated.model.CustomerSalesOrderItemResponse;
+import br.com.bratatouille.management.generated.model.CustomerSalesOrderResponse;
 import br.com.bratatouille.management.generated.model.SalesOrderItemResponse;
 import br.com.bratatouille.management.generated.model.SalesOrderResponse;
 import br.com.bratatouille.management.common.mapper.ApiResponseMapperSupport;
@@ -42,6 +44,62 @@ public class SalesOrderMapper {
                         .map(this::toItemResponse)
                         .toList()
         );
+
+        return response;
+    }
+
+    /**
+     * Customer-facing view of the same order: identical commercial data, but
+     * no unit cost, total cost or gross profit - margins are internal to the
+     * management surface and never leave through the store surface.
+     */
+    public CustomerSalesOrderResponse toCustomerResponse(SalesOrder salesOrder) {
+        CustomerSalesOrderResponse response = new CustomerSalesOrderResponse();
+
+        response.setId(salesOrder.getId());
+        response.setSaleDate(salesOrder.getSaleDate());
+        response.setCustomerType(br.com.bratatouille.management.generated.model.SalesOrderCustomerType.valueOf(salesOrder.getCustomerType().name()));
+        response.setCustomerName(salesOrder.getCustomerName());
+        response.setCustomerEmail(salesOrder.getCustomerEmail());
+        response.setCustomerPhone(salesOrder.getCustomerPhone());
+        response.setDeliveryAddress(toDeliveryAddress(salesOrder));
+        response.setNote(salesOrder.getNote());
+        response.setPaymentStatus(CustomerSalesOrderResponse.PaymentStatusEnum.valueOf(salesOrder.getPaymentStatus().name()));
+        response.setPaymentProvider(salesOrder.getPaymentProvider());
+        response.setPaymentProviderTransactionId(salesOrder.getPaymentProviderTransactionId());
+        response.setPaymentProviderStatus(salesOrder.getPaymentProviderStatus());
+        response.setPaymentReceiptUrl(salesOrder.getPaymentReceiptUrl());
+        response.setPaymentCheckoutUrl(salesOrder.getPaymentCheckoutUrl());
+        response.setPaymentInvoiceSlug(salesOrder.getPaymentInvoiceSlug());
+        response.setPaidAt(ApiResponseMapperSupport.toUtc(salesOrder.getPaidAt()));
+        response.setFulfillmentStatus(CustomerSalesOrderResponse.FulfillmentStatusEnum.valueOf(salesOrder.getFulfillmentStatus().name()));
+        response.setApprovedAt(ApiResponseMapperSupport.toUtc(salesOrder.getApprovedAt()));
+        response.setTotalAmount(salesOrder.getTotalAmount());
+        response.setCreatedAt(ApiResponseMapperSupport.toUtc(salesOrder.getCreatedAt()));
+
+        response.setItems(
+                salesOrder.getItems()
+                        .stream()
+                        .map(this::toCustomerItemResponse)
+                        .toList()
+        );
+
+        return response;
+    }
+
+    private CustomerSalesOrderItemResponse toCustomerItemResponse(SalesOrderItem item) {
+        CustomerSalesOrderItemResponse response = new CustomerSalesOrderItemResponse();
+
+        response.setId(item.getId());
+        response.setItemId(item.getItem().getId());
+        response.setItemName(item.getItem().getName());
+        response.setQuantity(item.getQuantity());
+        response.setFulfilledQuantity(item.getFulfilledQuantity());
+        response.setMissingQuantity(item.getMissingQuantity());
+        response.setUnitPrice(item.getUnitPrice());
+        response.setUnitPricePf(item.getUnitPricePf());
+        response.setUnitPricePj(item.getUnitPricePj());
+        response.setTotalPrice(item.getTotalPrice());
 
         return response;
     }

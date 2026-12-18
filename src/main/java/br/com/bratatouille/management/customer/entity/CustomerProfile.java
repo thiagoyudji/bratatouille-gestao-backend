@@ -29,8 +29,8 @@ public class CustomerProfile {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @OneToOne(optional = false, fetch = FetchType.LAZY)
-    @JoinColumn(name = "auth_user_id", nullable = false, unique = true)
+    @OneToOne(optional = true, fetch = FetchType.LAZY)
+    @JoinColumn(name = "auth_user_id", nullable = true, unique = true)
     private AuthUser authUser;
 
     @Enumerated(EnumType.STRING)
@@ -43,7 +43,7 @@ public class CustomerProfile {
     @Column(nullable = false, length = 160)
     private String email;
 
-    @Column(nullable = false, length = 30)
+    @Column(nullable = true, length = 30)
     private String phone;
 
     @ElementCollection
@@ -90,6 +90,43 @@ public class CustomerProfile {
         if (addresses != null) {
             this.addresses.addAll(addresses);
         }
+    }
+
+    /**
+     * Basic registration captured from a guest purchase: a PF record keyed by
+     * the buyer's data, with no login user attached. It cannot authenticate,
+     * cannot be resolved by any authenticated flow and grants no access - it
+     * exists so guest orders carry a customer record without ever creating a
+     * login-able account. Created only through {@link #createBasic}.
+     */
+    public static CustomerProfile createBasic(
+            String fullName,
+            String email,
+            String phone,
+            List<CustomerAddress> addresses
+    ) {
+        if (fullName == null || fullName.isBlank()) {
+            throw new IllegalArgumentException("fullName is required");
+        }
+
+        if (email == null || email.isBlank()) {
+            throw new IllegalArgumentException("email is required");
+        }
+
+        CustomerProfile profile = new CustomerProfile();
+        profile.authUser = null;
+        profile.customerType = CustomerType.PF;
+        profile.fullName = fullName;
+        profile.email = email;
+        profile.phone = phone;
+        if (addresses != null) {
+            profile.addresses.addAll(addresses);
+        }
+        return profile;
+    }
+
+    public boolean isBasicRegistration() {
+        return authUser == null;
     }
 
     public Long getId() {

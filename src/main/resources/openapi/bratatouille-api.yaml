@@ -17,6 +17,12 @@ paths:
 
   /api/customers/me:
     $ref: './paths/customers.yaml#/myCustomerProfile'
+  /api/customers/me/orders:
+    $ref: './paths/customers.yaml#/myCustomerOrders'
+  /api/customers/me/orders/{id}:
+    $ref: './paths/customers.yaml#/myCustomerOrderById'
+  /api/customers/guest/orders:
+    $ref: './paths/customers.yaml#/guestCustomerOrder'
 
   /api/stocks:
     $ref: './paths/stocks.yaml#/stocks'

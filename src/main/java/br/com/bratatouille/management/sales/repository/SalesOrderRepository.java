@@ -17,6 +17,10 @@ import java.util.Optional;
 @Repository
 public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
 
+    List<SalesOrder> findByCustomer_IdOrderByIdDesc(Long customerId);
+
+    Optional<SalesOrder> findByIdAndCustomer_Id(Long id, Long customerId);
+
     Optional<SalesOrder> findByPaymentProviderTransactionId(String paymentProviderTransactionId);
 
     java.util.List<SalesOrder> findBySaleDateBetweenAndPaymentStatus(
