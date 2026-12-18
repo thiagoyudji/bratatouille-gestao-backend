@@ -84,6 +84,18 @@ public class ApiErrorResponseFactory {
             return "Já existe um usuário com esse nome.";
         }
 
+        if (normalized.contains("current password does not match")) {
+            return "A senha atual não confere.";
+        }
+
+        if (normalized.contains("only admin users can reset passwords")) {
+            return "Somente administradores podem redefinir senhas.";
+        }
+
+        if (normalized.contains("user is not a dashboard user")) {
+            return "O usuário não é um usuário do dashboard.";
+        }
+
         if (normalized.contains("not found")) {
             return "Registro não encontrado.";
         }
@@ -165,6 +177,7 @@ public class ApiErrorResponseFactory {
             case AUTH_LOGIN_NOT_ALLOWED -> "Usuário não tem permissão para acessar este login.";
             case AUTH_BOOTSTRAP_ALREADY_COMPLETED -> "O bootstrap do administrador já foi concluído.";
             case AUTH_USERNAME_ALREADY_EXISTS -> "Já existe um usuário com esse nome.";
+            case AUTH_CURRENT_PASSWORD_MISMATCH -> "A senha atual não confere.";
             case AUTH_CUSTOMER_ROLE_VIA_ECOMMERCE -> "O papel de cliente deve ser criado pelo fluxo de e-commerce.";
             case INTERNAL_SERVER_ERROR -> "Ocorreu um erro inesperado.";
         };
@@ -179,7 +192,7 @@ public class ApiErrorResponseFactory {
             case CONFLICT -> "Conflito";
             case UNAUTHORIZED -> "Não autorizado";
             case FORBIDDEN -> "Sem permissão";
-            case AUTH_INVALID_CREDENTIALS, AUTH_USER_INACTIVE, AUTH_LOGIN_NOT_ALLOWED, AUTH_BOOTSTRAP_ALREADY_COMPLETED, AUTH_USERNAME_ALREADY_EXISTS, AUTH_CUSTOMER_ROLE_VIA_ECOMMERCE -> "Autenticação";
+            case AUTH_INVALID_CREDENTIALS, AUTH_USER_INACTIVE, AUTH_LOGIN_NOT_ALLOWED, AUTH_BOOTSTRAP_ALREADY_COMPLETED, AUTH_USERNAME_ALREADY_EXISTS, AUTH_CURRENT_PASSWORD_MISMATCH, AUTH_CUSTOMER_ROLE_VIA_ECOMMERCE -> "Autenticação";
             case INTERNAL_SERVER_ERROR -> "Erro interno";
         };
     }

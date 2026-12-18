@@ -51,6 +51,14 @@ public class AuthUser {
         this.active = true;
     }
 
+    public void changePasswordHash(String newPasswordHash) {
+        if (newPasswordHash == null || newPasswordHash.isBlank()) {
+            throw new IllegalArgumentException("password is required");
+        }
+
+        this.passwordHash = newPasswordHash;
+    }
+
     private static void validate(String username, String passwordHash, UserRole role) {
         if (username == null || username.isBlank()) {
             throw new IllegalArgumentException("username is required");
