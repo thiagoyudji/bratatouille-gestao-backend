@@ -53,3 +53,72 @@ productionById:
           application/json:
             schema:
               $ref: '../schemas/production.yaml#/ProductionResponse'
+tastingPots:
+  get:
+    tags:
+      - Productions
+    operationId: findAllTastingPots
+    summary: List all tasting pots (degustação), newest first
+    responses:
+      '200':
+        description: Tasting pots found
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '../schemas/production.yaml#/TastingPotResponse'
+
+tastingPotById:
+  put:
+    tags:
+      - Productions
+    operationId: updateTastingPot
+    summary: Update where a tasting pot went and whether it converted
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/production.yaml#/TastingPotUpdateRequest'
+    responses:
+      '200':
+        description: Tasting pot updated
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/production.yaml#/TastingPotResponse'
+
+tastingPotDistribute:
+  post:
+    tags:
+      - Productions
+    operationId: distributeTastingPot
+    summary: Send part of a tasting record to another destination
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/production.yaml#/TastingPotDistributeRequest'
+    responses:
+      '200':
+        description: New tasting record created for the distributed pots
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/production.yaml#/TastingPotResponse'

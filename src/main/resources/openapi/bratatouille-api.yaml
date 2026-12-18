@@ -73,6 +73,12 @@ paths:
     $ref: './paths/productions.yaml#/productions'
   /api/productions/{id}:
     $ref: './paths/productions.yaml#/productionById'
+  /api/productions/tasting-pots:
+    $ref: './paths/productions.yaml#/tastingPots'
+  /api/productions/tasting-pots/{id}:
+    $ref: './paths/productions.yaml#/tastingPotById'
+  /api/productions/tasting-pots/{id}/distribute:
+    $ref: './paths/productions.yaml#/tastingPotDistribute'
 
   /api/recipes:
     $ref: './paths/recipes.yaml#/recipes'
@@ -232,6 +238,14 @@ components:
       $ref: './schemas/production.yaml#/ProductionResponse'
     ProductionItemResponse:
       $ref: './schemas/production.yaml#/ProductionItemResponse'
+    TastingPotStatus:
+      $ref: './schemas/production.yaml#/TastingPotStatus'
+    TastingPotResponse:
+      $ref: './schemas/production.yaml#/TastingPotResponse'
+    TastingPotUpdateRequest:
+      $ref: './schemas/production.yaml#/TastingPotUpdateRequest'
+    TastingPotDistributeRequest:
+      $ref: './schemas/production.yaml#/TastingPotDistributeRequest'
 
     RecipeItemRequest:
       $ref: './schemas/recipe.yaml#/RecipeItemRequest'
