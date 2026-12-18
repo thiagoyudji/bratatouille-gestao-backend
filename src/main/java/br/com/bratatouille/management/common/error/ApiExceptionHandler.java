@@ -5,6 +5,7 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -226,6 +227,31 @@ public class ApiExceptionHandler {
                 HttpStatus.CONFLICT,
                 ApiErrorCode.CONFLICT,
                 ex.getMessage(),
+                null
+        );
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiErrorResponse> handleDataIntegrityViolation(
+            DataIntegrityViolationException ex,
+            HttpServletRequest request
+    ) {
+        // Integrity conflicts (unique/FK violations, optimistic locking) are
+        // business conflicts, not server failures. The public message stays
+        // generic on purpose: the exception text carries SQL/constraint
+        // internals that belong in the log, never in the response body.
+        log.warn(
+                "Conflito de integridade [{} {}]: {}",
+                request.getMethod(),
+                request.getRequestURI(),
+                ex.getMostSpecificCause().getMessage()
+        );
+
+        return build(
+                request,
+                HttpStatus.CONFLICT,
+                ApiErrorCode.CONFLICT,
+                null,
                 null
         );
     }

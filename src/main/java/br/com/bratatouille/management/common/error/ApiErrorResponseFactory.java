@@ -144,7 +144,12 @@ public class ApiErrorResponseFactory {
     }
 
     private String resolveMessage(HttpStatus status, ApiErrorCode code, String message) {
-        if (code == ApiErrorCode.VALIDATION_ERROR && StringUtils.hasText(message)) {
+        // VALIDATION_ERROR and INTERNAL_SERVER_ERROR carry curated messages
+        // authored by the handler itself; running them through the raw-text
+        // translator would rewrite the generic 500 message into a misleading
+        // "invalid data" text.
+        if ((code == ApiErrorCode.VALIDATION_ERROR || code == ApiErrorCode.INTERNAL_SERVER_ERROR)
+                && StringUtils.hasText(message)) {
             return message;
         }
 
