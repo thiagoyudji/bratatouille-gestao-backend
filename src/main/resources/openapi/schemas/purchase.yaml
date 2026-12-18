@@ -234,6 +234,22 @@ PurchaseConvertRequest:
       items:
         $ref: '#/PurchaseSplitRequest'
 
+PurchaseDetailsUpdateRequest:
+  type: object
+  description: >-
+    Corrects only the descriptive fields of an existing purchase. A field
+    left out of the payload (null) keeps its current value; a field present
+    replaces it — the note may be emptied with an explicit empty string.
+    At least one field must be provided. Value, items, payer and purchase
+    date cannot change through this operation: the schema has no such
+    fields.
+  properties:
+    supplier:
+      type: string
+      maxLength: 255
+    note:
+      type: string
+
 PendingReimbursementResponse:
   type: object
   properties:

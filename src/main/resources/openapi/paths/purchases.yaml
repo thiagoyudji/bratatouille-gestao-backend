@@ -96,6 +96,33 @@ purchaseReimbursements:
             schema:
               $ref: '../schemas/purchase.yaml#/PurchaseResponse'
 
+purchaseUpdateDetails:
+  patch:
+    tags:
+      - Purchases
+    operationId: updatePurchaseDetails
+    summary: Correct the descriptive fields of a purchase (supplier and note only)
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/purchase.yaml#/PurchaseDetailsUpdateRequest'
+    responses:
+      '200':
+        description: Purchase details corrected
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/purchase.yaml#/PurchaseResponse'
+
 purchaseConvertToSplit:
   post:
     tags:

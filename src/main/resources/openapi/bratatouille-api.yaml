@@ -68,6 +68,8 @@ paths:
     $ref: './paths/purchases.yaml#/purchaseReimbursements'
   /api/purchases/{id}/convert-to-split:
     $ref: './paths/purchases.yaml#/purchaseConvertToSplit'
+  /api/purchases/{id}/details:
+    $ref: './paths/purchases.yaml#/purchaseUpdateDetails'
 
   /api/productions:
     $ref: './paths/productions.yaml#/productions'
