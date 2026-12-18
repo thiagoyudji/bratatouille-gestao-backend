@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
@@ -20,8 +21,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -62,6 +66,25 @@ class ApiExceptionHandlerTest {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code", is("BUSINESS_RULE_VIOLATION")))
                 .andExpect(jsonPath("$.message", is("O campo 'item' é obrigatório.")));
+    }
+
+    @Test
+    void dataIntegrityViolationIsMappedToConflictWithoutLeakingSql() throws Exception {
+        mockMvc.perform(get("/test-errors/integrity"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code", is("CONFLICT")))
+                .andExpect(jsonPath("$.message", is("O estado atual do recurso impede esta operação.")))
+                .andExpect(jsonPath("$.message", not(containsString("uk_recipe_items"))))
+                .andExpect(jsonPath("$.traceId", notNullValue()));
+    }
+
+    @Test
+    void unexpectedExceptionStillMapsToGeneric500() throws Exception {
+        mockMvc.perform(get("/test-errors/unexpected"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code", is("INTERNAL_SERVER_ERROR")))
+                .andExpect(jsonPath("$.message", is("Ocorreu um erro inesperado.")))
+                .andExpect(jsonPath("$.message", not(containsString("boom"))));
     }
 
     @Test
@@ -116,6 +139,17 @@ class ApiExceptionHandlerTest {
         @GetMapping("/illegal")
         ResponseEntity<Void> illegal() {
             throw new IllegalArgumentException("item is required");
+        }
+
+        @GetMapping("/integrity")
+        ResponseEntity<Void> integrity() {
+            throw new DataIntegrityViolationException(
+                    "duplicate key value violates unique constraint \"uk_recipe_items_recipe_item\"");
+        }
+
+        @GetMapping("/unexpected")
+        ResponseEntity<Void> unexpected() {
+            throw new RuntimeException("boom: unexpected internal detail");
         }
 
         @GetMapping("/status")
