@@ -1,0 +1,86 @@
+companyAccount:
+  get:
+    tags:
+      - CompanyAccount
+    operationId: getCompanyAccount
+    summary: Get the company account summary
+    description: Current balance derived from the movements ledger, whether the opening balance was already posted, and the current month's entry/exit totals. The company account is cash-basis (regime de caixa).
+    responses:
+      '200':
+        description: Company account summary
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/company-account.yaml#/CompanyAccountResponse'
+
+companyAccountMovements:
+  get:
+    tags:
+      - CompanyAccount
+    operationId: findCompanyAccountMovements
+    summary: List company account movements in a period
+    description: Statement of the company account, newest first. Both dates are inclusive; an omitted bound leaves that side open.
+    parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+    responses:
+      '200':
+        description: Company account movements found
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '../schemas/company-account.yaml#/CompanyAccountMovementResponse'
+
+companyAccountOpeningBalance:
+  post:
+    tags:
+      - CompanyAccount
+    operationId: postCompanyAccountOpeningBalance
+    summary: Post the company account opening balance (ADMIN only)
+    description: Posts the single OPENING_BALANCE movement with the real cash the company holds. A second opening balance is rejected.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/company-account.yaml#/CompanyAccountOpeningBalanceRequest'
+    responses:
+      '200':
+        description: Opening balance posted
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/company-account.yaml#/CompanyAccountMovementResponse'
+
+companyAccountAdjustments:
+  post:
+    tags:
+      - CompanyAccount
+    operationId: createCompanyAccountAdjustment
+    summary: Post a manual adjustment movement (ADMIN only)
+    description: Posts a MANUAL_ADJUSTMENT movement. Movements are never edited or deleted; an error is corrected with an inverse adjustment. A reason is mandatory.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/company-account.yaml#/CompanyAccountAdjustmentRequest'
+    responses:
+      '200':
+        description: Adjustment posted
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/company-account.yaml#/CompanyAccountMovementResponse'

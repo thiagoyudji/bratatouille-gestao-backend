@@ -35,6 +35,9 @@ ProductionItemResponse:
       type: number
     totalCost:
       type: number
+    costIncomplete:
+      type: boolean
+      description: True when the lots did not fully cover this consumed item.
 
 ProductionResponse:
   type: object
@@ -61,6 +64,13 @@ ProductionResponse:
       type: number
     unitCost:
       type: number
+    allocatedOverheadCost:
+      type: number
+      nullable: true
+      description: Share of the month's general costs recorded on this production at closing. Null until the month is closed.
+    costIncomplete:
+      type: boolean
+      description: True when any consumed item was not fully covered by lots.
     lotId:
       type: integer
       format: int64

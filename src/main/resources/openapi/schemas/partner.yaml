@@ -19,6 +19,27 @@ CreatePartnerRequest:
           - VIEWER
           - EDITOR
 
+UpdatePartnerRequest:
+  type: object
+  required:
+    - name
+    - defaultSplitPercentage
+  properties:
+    name:
+      type: string
+    defaultSplitPercentage:
+      type: number
+    roles:
+      type: array
+      uniqueItems: true
+      items:
+        type: string
+        enum:
+          - ADMIN
+          - PRODUCER
+          - VIEWER
+          - EDITOR
+
 PartnerResponse:
   type: object
   properties:

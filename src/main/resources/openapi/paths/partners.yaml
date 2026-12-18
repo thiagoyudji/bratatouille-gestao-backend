@@ -54,6 +54,34 @@ partnerById:
             schema:
               $ref: '../schemas/partner.yaml#/PartnerResponse'
 
+  put:
+    tags:
+      - Partners
+    operationId: updatePartner
+    summary: Update partner
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/partner.yaml#/UpdatePartnerRequest'
+    responses:
+      '200':
+        description: Partner updated
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/partner.yaml#/PartnerResponse'
+      '404':
+        description: Partner not found
+
 associatePartnerUser:
   put:
     tags:

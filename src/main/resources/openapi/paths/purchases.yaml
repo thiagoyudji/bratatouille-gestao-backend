@@ -53,3 +53,72 @@ purchaseById:
           application/json:
             schema:
               $ref: '../schemas/purchase.yaml#/PurchaseResponse'
+pendingReimbursements:
+  get:
+    tags:
+      - Purchases
+    operationId: findPendingReimbursements
+    summary: List purchases the company still has to pay back to partners
+    responses:
+      '200':
+        description: Pending reimbursements found
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '../schemas/purchase.yaml#/PendingReimbursementResponse'
+
+purchaseReimbursements:
+  post:
+    tags:
+      - Purchases
+    operationId: registerPurchaseReimbursement
+    summary: Register a payback (full or partial) of a partner purchase
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/purchase.yaml#/PurchaseReimbursementRequest'
+    responses:
+      '200':
+        description: Payback registered
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/purchase.yaml#/PurchaseResponse'
+
+purchaseConvertToSplit:
+  post:
+    tags:
+      - Purchases
+    operationId: convertPurchaseToSplit
+    summary: Convert a pending partner purchase into a split between the partners
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/purchase.yaml#/PurchaseConvertRequest'
+    responses:
+      '200':
+        description: Purchase converted into a split
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/purchase.yaml#/PurchaseResponse'
