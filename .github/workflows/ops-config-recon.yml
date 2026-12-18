@@ -1,0 +1,90 @@
+# OPS CONFIG RECON — leitura dispatch-only da configuracao viva da VPS (item P1 #2:
+# config versionada). Imprime no log, com delimitadores, os arquivos de configuracao
+# dos stacks + crontabs + scripts de infra. Arquivos .env entram SOMENTE com as
+# CHAVES (valores mascarados) — segredo nenhum sai da box.
+# APLICAR EM: thiagoyudji/bratatouille-gestao-backend -> .github/workflows/ops-config-recon.yml
+# Uso: rodar por dispatch, ler o log do passo unico e transcrever pro repo de config.
+
+name: Ops - Config Recon (VPS)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ops-config-recon
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  recon:
+    name: Le configuracao viva da VPS
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 10
+    steps:
+      - name: Prepara SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/recon_key
+          chmod 600 ~/.ssh/recon_key
+          ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Dump da configuracao
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          cat > recon-remoto.sh <<'REMOTO'
+          set -u
+          dump() {
+            f="$1"
+            if [ -f "$f" ]; then
+              echo "=====FILE: $f ====="
+              cat "$f"
+              echo "=====END: $f ====="
+            else
+              echo "=====AUSENTE: $f ====="
+            fi
+          }
+          dump_masked() {
+            f="$1"
+            if [ -f "$f" ]; then
+              echo "=====ENVKEYS: $f ====="
+              sed -E 's/^([A-Za-z_][A-Za-z0-9_]*)=.*/\1=***/' "$f"
+              echo "=====END: $f ====="
+            else
+              echo "=====AUSENTE: $f ====="
+            fi
+          }
+          echo "########## STACKS ##########"
+          for d in /opt/stacks/*/; do
+            for f in "$d"docker-compose.yml "$d"docker-compose.yaml "$d"docker-compose.override.yml; do
+              [ -f "$f" ] && dump "$f"
+            done
+            for f in "$d".env "$d"stack.env; do
+              [ -f "$f" ] && dump_masked "$f"
+            done
+          done
+          echo "########## ML-BROWSER EXTRAS ##########"
+          for f in /opt/stacks/ml-browser/ciclo.sh /opt/stacks/ml-browser/docker-compose.override.yml; do
+            [ -f "$f" ] && dump "$f"
+          done
+          echo "########## INFRA SCRIPTS ##########"
+          for f in /opt/infra/backup.sh /opt/infra/backup-sync.sh; do
+            [ -f "$f" ] && dump "$f"
+          done
+          echo "########## CRONTAB DEPLOY ##########"
+          echo "=====CRONTAB: deploy ====="
+          crontab -l 2>/dev/null || echo "(sem crontab)"
+          echo "=====FIM RECON ====="
+          REMOTO
+          ssh -i ~/.ssh/recon_key -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" 'bash -s' < recon-remoto.sh
+          code=$?
+          rm -f ~/.ssh/recon_key
+          exit $code
