@@ -60,7 +60,13 @@ public class Partner {
         this.active = active;
         this.defaultSplitPercentage = defaultSplitPercentage;
         this.createdAt = createdAt;
-        this.roles = roles;
+        // Defensive copy: callers may hand in an immutable set (e.g. the
+        // Set.of default in PartnerService.resolveRoles), but Hibernate
+        // mutates the collection instance itself on merge/flush
+        // (PersistentSet.clear inside CollectionType.replaceElements),
+        // which throws UnsupportedOperationException on immutable sets.
+        // The entity owns its collection, so it always stores a mutable one.
+        this.roles = roles == null ? new HashSet<>() : new HashSet<>(roles);
     }
 
     public void update(
