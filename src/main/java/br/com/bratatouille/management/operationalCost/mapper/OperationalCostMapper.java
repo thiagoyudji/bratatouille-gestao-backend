@@ -16,8 +16,10 @@ public class OperationalCostMapper {
         response.setId(operationalCost.getId());
         response.setCostDate(operationalCost.getCostDate());
         response.setCategory(OperationalCostResponse.CategoryEnum.valueOf(operationalCost.getCategory().name()));
-        response.setPaidByPartnerId(operationalCost.getPaidBy().getId());
-        response.setPaidByPartnerName(operationalCost.getPaidBy().getName());
+        if (operationalCost.getPaidBy() != null) {
+            response.setPaidByPartnerId(operationalCost.getPaidBy().getId());
+            response.setPaidByPartnerName(operationalCost.getPaidBy().getName());
+        }
         response.setAmount(operationalCost.getAmount());
         response.setDescription(operationalCost.getDescription());
         response.setCreatedAt(ApiResponseMapperSupport.toUtc(operationalCost.getCreatedAt()));

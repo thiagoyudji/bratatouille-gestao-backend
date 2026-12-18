@@ -28,8 +28,14 @@ public class OperationalCost {
     @Column(nullable = false)
     private OperationalCostCategory category;
 
-    @ManyToOne(optional = false)
-    @JoinColumn(name = "paid_by_partner_id", nullable = false)
+    // Nullable on purpose: null means the company itself paid the cost
+    // (Conta da Empresa). It must stay a plain @ManyToOne - an
+    // optional = false association is inner-joined on load and company
+    // costs would come back as "not found" (same defect fixed for
+    // purchases in V6/PR #70). The domain invariant lives in create:
+    // a partner payer requires splits; a company payer forbids them.
+    @ManyToOne
+    @JoinColumn(name = "paid_by_partner_id")
     private Partner paidBy;
 
     @Column(nullable = false, precision = 19, scale = 2)
@@ -70,8 +76,12 @@ public class OperationalCost {
             String description,
             List<OperationalCostSplitData> splitsData
     ) {
-        validateSplitsData(splitsData);
-        validateDuplicatedSplitPartners(splitsData);
+        if (paidBy == null) {
+            validateCompanySplitsData(splitsData);
+        } else {
+            validateSplitsData(splitsData);
+            validateDuplicatedSplitPartners(splitsData);
+        }
 
         OperationalCost operationalCost = new OperationalCost(
                 costDate,
@@ -81,8 +91,13 @@ public class OperationalCost {
                 description
         );
 
-        operationalCost.addSplits(splitsData);
-        operationalCost.validateSplitTotal();
+        if (splitsData != null) {
+            operationalCost.addSplits(splitsData);
+        }
+
+        if (paidBy != null) {
+            operationalCost.validateSplitTotal();
+        }
 
         return operationalCost;
     }
@@ -125,12 +140,14 @@ public class OperationalCost {
             throw new IllegalArgumentException("category is required");
         }
 
-        if (paidBy == null) {
-            throw new IllegalArgumentException("paidBy is required");
-        }
-
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("amount must be greater than zero");
+        }
+    }
+
+    private static void validateCompanySplitsData(List<OperationalCostSplitData> splitsData) {
+        if (splitsData != null && !splitsData.isEmpty()) {
+            throw new IllegalArgumentException("operational cost paid by the company cannot have splits");
         }
     }
 

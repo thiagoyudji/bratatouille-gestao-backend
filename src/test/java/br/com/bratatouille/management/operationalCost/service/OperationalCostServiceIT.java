@@ -1,5 +1,10 @@
 package br.com.bratatouille.management.operationalCost.service;
 
+import br.com.bratatouille.management.companyAccount.entity.CompanyAccountMovement;
+import br.com.bratatouille.management.companyAccount.entity.CompanyAccountMovementDirection;
+import br.com.bratatouille.management.companyAccount.entity.CompanyAccountMovementOrigin;
+import br.com.bratatouille.management.companyAccount.repository.CompanyAccountMovementRepository;
+import br.com.bratatouille.management.companyAccount.service.CompanyAccountService;
 import br.com.bratatouille.management.financialClosing.service.FinancialClosingService;
 import br.com.bratatouille.management.generated.model.CashFlowEntryResponse;
 import br.com.bratatouille.management.generated.model.CashFlowSummaryResponse;
@@ -25,6 +30,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest
@@ -46,6 +52,12 @@ class OperationalCostServiceIT {
 
     @Autowired
     private FinancialClosingService financialClosingService;
+
+    @Autowired
+    private CompanyAccountService companyAccountService;
+
+    @Autowired
+    private CompanyAccountMovementRepository movementRepository;
 
     @Test
     void createOperationalCostPersistsSplitsAndImpactsCashFlow() {
@@ -115,6 +127,84 @@ class OperationalCostServiceIT {
 
         assertThrows(IllegalStateException.class, () -> operationalCostService.create(request));
         assertEquals(0L, operationalCostRepository.count());
+    }
+
+    @Test
+    void createCompanyPaidOperationalCostPostsCompanyAccountExit() {
+        BigDecimal balanceBefore = companyAccountService.getSummary().getBalance();
+
+        OperationalCostCreateRequest request = new OperationalCostCreateRequest();
+        request.setCostDate(LocalDate.of(2026, 8, 10));
+        request.setCategory(OperationalCostCreateRequest.CategoryEnum.VARIABLE);
+        request.setAmount(new BigDecimal("58.94"));
+        request.setDescription("freight - pots supplier");
+
+        OperationalCostResponse response = operationalCostService.create(request);
+
+        assertNotNull(response.getId());
+        assertNull(response.getPaidByPartnerId());
+        assertNull(response.getPaidByPartnerName());
+        assertEquals(0, response.getSplits().size());
+        assertEquals(1L, operationalCostRepository.count());
+
+        List<CompanyAccountMovement> movements = movementRepository.findAll().stream()
+                .filter(movement -> movement.getOrigin() == CompanyAccountMovementOrigin.COMPANY_OPERATIONAL_COST)
+                .toList();
+        assertEquals(1, movements.size());
+
+        CompanyAccountMovement movement = movements.get(0);
+        assertEquals(CompanyAccountMovementDirection.EXIT, movement.getDirection());
+        assertEquals(new BigDecimal("58.94"), movement.getAmount());
+        assertEquals(LocalDate.of(2026, 8, 10), movement.getMovementDate());
+        assertEquals(response.getId(), movement.getReferenceId());
+
+        assertEquals(
+                balanceBefore.subtract(new BigDecimal("58.94")),
+                companyAccountService.getSummary().getBalance()
+        );
+
+        // The cash flow still shows the spend (it is company cash out),
+        // just not attributed to any partner.
+        CashFlowSummaryResponse summary = financialService.getCashFlowByPeriod(
+                LocalDate.of(2026, 8, 1),
+                LocalDate.of(2026, 8, 31)
+        );
+
+        CashFlowEntryResponse entry = summary.getEntries().stream()
+                .filter(value -> value.getType() == CashFlowEntryResponse.TypeEnum.OPERATIONAL_COST)
+                .findFirst()
+                .orElseThrow();
+        assertEquals(response.getId(), entry.getSourceId());
+        assertNull(entry.getPartnerId());
+    }
+
+    @Test
+    void createCompanyPaidOperationalCostWithSplitsIsRefused() {
+        Partner splitPartner = savePartner("Company Split Refused");
+
+        OperationalCostCreateRequest request = new OperationalCostCreateRequest();
+        request.setCostDate(LocalDate.of(2026, 8, 10));
+        request.setCategory(OperationalCostCreateRequest.CategoryEnum.VARIABLE);
+        request.setAmount(new BigDecimal("58.94"));
+        request.setDescription("freight with splits");
+
+        OperationalCostSplitRequest split = new OperationalCostSplitRequest();
+        split.setPartnerId(splitPartner.getId());
+        split.setAmount(new BigDecimal("58.94"));
+        request.setSplits(List.of(split));
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> operationalCostService.create(request)
+        );
+        assertEquals(
+                "splits are not allowed when the company pays the operational cost",
+                exception.getMessage()
+        );
+        assertEquals(0L, operationalCostRepository.count());
+        assertEquals(0, movementRepository.findAll().stream()
+                .filter(movement -> movement.getOrigin() == CompanyAccountMovementOrigin.COMPANY_OPERATIONAL_COST)
+                .count());
     }
 
     private Partner savePartner(String name) {
