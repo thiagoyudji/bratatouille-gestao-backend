@@ -39,6 +39,7 @@ public class ProductionService {
     private final StockService stockService;
     private final FinancialClosingValidationService closingValidationService;
     private final StockLotService stockLotService;
+    private final TastingPotService tastingPotService;
 
     public ProductionService(
             ProductionRepository productionRepository,
@@ -48,7 +49,8 @@ public class ProductionService {
             StockRepository stockRepository,
             StockService stockService,
             FinancialClosingValidationService closingValidationService,
-            StockLotService stockLotService
+            StockLotService stockLotService,
+            TastingPotService tastingPotService
     ) {
         this.productionRepository = productionRepository;
         this.recipeRepository = recipeRepository;
@@ -58,6 +60,7 @@ public class ProductionService {
         this.stockService = stockService;
         this.closingValidationService = closingValidationService;
         this.stockLotService = stockLotService;
+        this.tastingPotService = tastingPotService;
     }
 
     @Transactional
@@ -130,14 +133,32 @@ public class ProductionService {
         // month closing later adds the general-costs share to this lot.
         stockLotService.createProductionLot(costed);
 
-        return productionMapper.toResponse(costed);
+        // Tasting pots (degustação) are registered last and touch nothing
+        // else: no stock, no lot, no cost, no money — only their own
+        // tracking ledger (see TastingPotService).
+        int tastingPotsQuantity = tastingPotsQuantityOf(request);
+        tastingPotService.registerFromProduction(costed, tastingPotsQuantity);
+
+        ProductionResponse response = productionMapper.toResponse(costed);
+        response.setTastingPotsQuantity((long) tastingPotsQuantity);
+
+        return response;
     }
 
     @Transactional(readOnly = true)
     public List<ProductionResponse> findAll() {
-        return productionRepository.findAllWithDetails()
-                .stream()
-                .map(productionMapper::toResponse)
+        List<Production> productions = productionRepository.findAllWithDetails();
+
+        java.util.Map<Long, Long> tastingTotals = tastingPotService.totalsForProductions(
+                productions.stream().map(Production::getId).toList());
+
+        return productions.stream()
+                .map(production -> {
+                    ProductionResponse response = productionMapper.toResponse(production);
+                    response.setTastingPotsQuantity(
+                            tastingTotals.getOrDefault(production.getId(), 0L));
+                    return response;
+                })
                 .toList();
     }
 
@@ -146,7 +167,24 @@ public class ProductionService {
         Production production = productionRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> new NoSuchElementException("Production not found"));
 
-        return productionMapper.toResponse(production);
+        ProductionResponse response = productionMapper.toResponse(production);
+        response.setTastingPotsQuantity(tastingPotService.totalForProduction(id));
+
+        return response;
+    }
+
+    private int tastingPotsQuantityOf(ProductionCreateRequest request) {
+        Long quantity = request.getTastingPotsQuantity();
+
+        if (quantity == null) {
+            return 0;
+        }
+
+        if (quantity > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("tastingPotsQuantity is too large");
+        }
+
+        return quantity.intValue();
     }
 
     private List<ProductionItemData> buildProductionItems(
@@ -261,6 +299,10 @@ public class ProductionService {
         }
         if (request.getProducedQuantity().stripTrailingZeros().scale() > 0) {
             throw new IllegalArgumentException("producedQuantity must be whole units");
+        }
+
+        if (request.getTastingPotsQuantity() != null && request.getTastingPotsQuantity() < 0) {
+            throw new IllegalArgumentException("tastingPotsQuantity cannot be negative");
         }
     }
 }

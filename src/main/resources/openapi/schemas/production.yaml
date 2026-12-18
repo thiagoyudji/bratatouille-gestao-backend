@@ -9,6 +9,11 @@ ProductionCreateRequest:
       format: int64
     producedQuantity:
       type: number
+    tastingPotsQuantity:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Optional extra pots from the same batch that became tasting pots (degustação). They carry no sale value, never enter sellable stock or the public catalog, and do not change the countable yield or the per-pot cost. Absent or zero means no tasting pots.
     items:
       type: array
       description: Actual ingredient quantities are required when yield is unknown. Packaging is calculated per finished unit from recipe entries; optional packaging quantities override the default to account for losses and must not be lower than the calculated minimum.
@@ -60,6 +65,10 @@ ProductionResponse:
       format: date
     producedQuantity:
       type: number
+    tastingPotsQuantity:
+      type: integer
+      format: int64
+      description: Total tasting pots (degustação) recorded for this production. Informational only — they are not part of producedQuantity, stock or cost.
     totalCost:
       type: number
     unitCost:
@@ -95,3 +104,77 @@ ProductionConsumedItemRequest:
       type: number
       minimum: 0
       exclusiveMinimum: true
+
+TastingPotStatus:
+  type: string
+  enum: [AGUARDANDO, CONVERTEU, NAO_CONVERTEU]
+  description: AGUARDANDO = the pot went out and there is no answer yet; CONVERTEU = the destination became a customer; NAO_CONVERTEU = it did not become a customer.
+
+TastingPotResponse:
+  type: object
+  properties:
+    id:
+      type: integer
+      format: int64
+    productionId:
+      type: integer
+      format: int64
+    productionDate:
+      type: string
+      format: date
+    recipeName:
+      type: string
+    outputItemName:
+      type: string
+    quantity:
+      type: integer
+      format: int64
+    destination:
+      type: string
+      nullable: true
+      description: Where the pots went (free text, e.g. "Padaria X — dono Fulano"). Null while they have not been handed out.
+    status:
+      $ref: '#/TastingPotStatus'
+    note:
+      type: string
+      nullable: true
+    createdAt:
+      type: string
+      format: date-time
+    updatedAt:
+      type: string
+      format: date-time
+
+TastingPotUpdateRequest:
+  type: object
+  required:
+    - status
+  properties:
+    destination:
+      type: string
+      maxLength: 255
+      nullable: true
+      description: Where the pots went (free text). Null or blank clears it.
+    status:
+      $ref: '#/TastingPotStatus'
+    note:
+      type: string
+      nullable: true
+
+TastingPotDistributeRequest:
+  type: object
+  required:
+    - quantity
+  properties:
+    quantity:
+      type: integer
+      format: int64
+      minimum: 1
+      description: How many pots of the source record go to the new destination. Must be lower than the source record quantity — the source keeps the remainder, so the production total never changes.
+    destination:
+      type: string
+      maxLength: 255
+      nullable: true
+    note:
+      type: string
+      nullable: true
