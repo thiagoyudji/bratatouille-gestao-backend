@@ -1,0 +1,44 @@
+name: Ops - Sonda SSH (diagnostico)
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  sonda:
+    name: Sonda SSH (comprimentos, parse da chave, ssh -vvv)
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 10
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_PORT: ${{ secrets.VPS_PORT }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+    steps:
+      - name: Comprimentos e parse da chave (sem valores)
+        run: |
+          echo "HOST_LEN: ${#VPS_HOST}"
+          echo "PORT_LEN: ${#VPS_PORT}"
+          echo "USER_LEN: ${#VPS_USER}"
+          echo "KEY_LEN: ${#VPS_SSH_KEY}"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/probe_key
+          chmod 600 ~/.ssh/probe_key
+          echo "KEYFILE_BYTES: $(wc -c < ~/.ssh/probe_key)"
+          echo "KEYFILE_LINES: $(wc -l < ~/.ssh/probe_key)"
+          if ssh-keygen -y -f ~/.ssh/probe_key < /dev/null > /dev/null 2>keygen-err.txt; then
+            echo "KEY_PARSE: OK"
+          else
+            echo "KEY_PARSE: FALHOU"
+            cat keygen-err.txt
+          fi
+      - name: Keyscan (stderr visivel)
+        run: |
+          ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" > probe-known-hosts.txt
+          echo "KEYSCAN_LINES: $(wc -l < probe-known-hosts.txt)"
+      - name: SSH verboso (BatchMode, true remoto)
+        run: |
+          ssh -vvv -i ~/.ssh/probe_key -p "$VPS_PORT" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" true 2>&1 | tail -n 60 || true
+          rm -f ~/.ssh/probe_key
