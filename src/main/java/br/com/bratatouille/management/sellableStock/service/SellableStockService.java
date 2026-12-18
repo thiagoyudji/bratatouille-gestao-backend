@@ -89,6 +89,12 @@ public class SellableStockService {
                 item.getPricePj()
         );
 
+        sellableStock.changeImage(
+                mergeImageField(request.getImageUrl(), sellableStock.getImageUrl()),
+                mergeImageField(request.getImageUrlSecondary(), sellableStock.getImageUrlSecondary()),
+                mergeImageField(request.getImageAlt(), sellableStock.getImageAlt())
+        );
+
         SellableStock saved = sellableStockRepository.save(sellableStock);
 
         return sellableStockMapper.toAdminResponse(saved, stock);
@@ -123,6 +129,22 @@ public class SellableStockService {
         Stock stock = stockRepository.findByItemId(sellableStock.getItem().getId()).orElse(null);
 
         return sellableStockMapper.toAdminResponse(sellableStock, stock);
+    }
+
+    /**
+     * Partial-update convention for the image fields — the same one item
+     * prices follow in ItemService.update: an absent/null field keeps the
+     * current value. Because the generated request model cannot distinguish
+     * "absent" from "explicit null", clearing is expressed with an empty
+     * (or blank) string; any other value replaces the current one, trimmed.
+     */
+    private String mergeImageField(String requested, String current) {
+        if (requested == null) {
+            return current;
+        }
+
+        String trimmed = requested.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private void validateRequest(SellableStockUpsertRequest request) {
