@@ -1,0 +1,120 @@
+name: QA - Bateria Backend (homologacao/develop)
+
+on:
+  schedule:
+    - cron: '20 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+
+concurrency:
+  group: qa-bateria-backend
+  cancel-in-progress: false
+
+jobs:
+  pre:
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 5
+    outputs:
+      rodar: ${{ steps.condicao.outputs.rodar }}
+    steps:
+      - name: Condicao (horario + merge novo no develop)
+        id: condicao
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "rodar=true" >> "$GITHUB_OUTPUT"
+            echo "Disparo manual — a bateria roda sempre." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          LAST_RUN_AT=$(gh api "repos/${{ github.repository }}/actions/workflows/qa-bateria.yml/runs?status=completed&per_page=1" --jq '.workflow_runs[0].created_at' 2>/dev/null || echo "")
+          HEAD_SHA=$(gh api "repos/${{ github.repository }}/commits/develop" --jq '.sha' 2>/dev/null || echo "")
+          LAST_SHA=""
+          if [ -n "$LAST_RUN_AT" ]; then
+            LAST_SHA=$(gh api "repos/${{ github.repository }}/commits?sha=develop&until=${LAST_RUN_AT}&per_page=1" --jq '.[0].sha' 2>/dev/null || echo "")
+          fi
+          if [ -z "$HEAD_SHA" ] || [ -z "$LAST_SHA" ]; then
+            echo "rodar=true" >> "$GITHUB_OUTPUT"
+            echo "Sem base de comparacao (primeira rodada ou API indisponivel) — a bateria roda." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$LAST_SHA" = "$HEAD_SHA" ]; then
+            echo "rodar=false" >> "$GITHUB_OUTPUT"
+            echo "Sem merge novo no develop desde a ultima bateria — rodada pulada (HEAD $HEAD_SHA)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "rodar=true" >> "$GITHUB_OUTPUT"
+            echo "Merge novo no develop (HEAD $HEAD_SHA; na ultima bateria era $LAST_SHA) — a bateria roda." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  bateria:
+    needs: pre
+    if: needs.pre.outputs.rodar == 'true'
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 30
+    steps:
+      - name: Checkout develop (homologacao)
+        uses: actions/checkout@v4
+        with:
+          ref: develop
+
+      - name: Java (espelhar a versao da CI na subida)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Bateria completa (mvn verify) com medicao de pico de RAM
+        id: bateria
+        run: |
+          set +e
+          rm -f /tmp/rss-bateria.log
+          ( while true; do
+              ps -eo rss,comm | awk '$2=="java"{s+=$1} END {print s+0}' >> /tmp/rss-bateria.log
+              sleep 2
+            done ) &
+          SAMPLER=$!
+          ./mvnw -B verify > bateria.log 2>&1
+          EC=$?
+          kill $SAMPLER 2>/dev/null
+          PICO_KB=$(sort -n /tmp/rss-bateria.log | tail -1)
+          PICO_MB=$(( ${PICO_KB:-0} / 1024 ))
+          echo "## Bateria backend (homologacao/develop) — $(date -u '+%Y-%m-%d %H:%M UTC')" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Comando: ./mvnw -B verify (exit $EC)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Pico de RAM dos processos Java durante a bateria: **${PICO_MB} MB** (soma de RSS amostrada a cada 2s)" >> "$GITHUB_STEP_SUMMARY"
+          if [ -d target/surefire-reports ]; then
+            grep -h 'Tests run' target/surefire-reports/*.txt 2>/dev/null | awk -F'[:,]' '{t+=$2; f+=$4; e+=$6; s+=$8} END {printf "- Testes: %d | Falhas: %d | Erros: %d | Pulados: %d\n", t, f, e, s}' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- Sem diretorio target/surefire-reports." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo '### Cauda do log' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          tail -30 bateria.log >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit $EC
+
+      - name: Artifact (relatorios + log)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bateria-backend-${{ github.run_id }}
+          path: |
+            target/surefire-reports
+            bateria.log
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Abre issue [QA] na falha
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh label create qa-bug --color B60205 --description "Bug achado pelo QA automatizado" --force || true
+          gh issue create \
+            --title "[QA] Bateria backend (homologacao) — falha em $(date -u '+%Y-%m-%d')" \
+            --label qa-bug \
+            --body "A bateria de homologacao do backend falhou. Bug em homologacao = correcao prioritaria antes de qualquer promocao a producao. Resumo no job summary e relatorios no artifact do run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
