@@ -1,0 +1,72 @@
+# OPS CORRIGE COMPRA 4 (Gestao) — dispatch-only, EXCECAO AUTORIZADA PELO THIAGO
+# (via frente Bratatouille, 2026-12-18): UM update no campo supplier da compra
+# id=4 em PRODUCAO: "Compra avulsa (fornecedor nao identificado na nota)" ->
+# "Assai" (com acento). Guarda dupla: so atualiza se o supplier atual for
+# exatamente o texto antigo; prova SELECT antes/depois (id, supplier, total).
+# NAO toca em valor, itens, pagador ou estoque.
+# APLICAR EM: thiagoyudji/bratatouille-gestao-backend -> .github/workflows/ops-corrige-compra4.yml
+
+name: Ops - Corrige compra 4 (supplier)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ops-corrige-compra4
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  corrigir:
+    name: UPDATE supplier da compra 4 + prova
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 10
+    steps:
+      - name: Prepara SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/cor_key
+          chmod 600 ~/.ssh/cor_key
+
+      - name: Correcao remota
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          cat > cor-remoto.sh <<'REMOTO'
+          set -eu
+          PSQL="docker exec gestao-db-1 psql -U gestao -d bratatouille_management -v ON_ERROR_STOP=1"
+          echo "=====COLUNAS de purchases ====="
+          COLS="$($PSQL -t -A -c "SELECT string_agg(column_name, ',') FROM information_schema.columns WHERE table_schema='public' AND table_name='purchases';" < /dev/null)"
+          echo "$COLS"
+          TOTAL_COL=""
+          for c in total total_amount total_value amount valor_total; do
+            case ",$COLS," in *",$c,"*) TOTAL_COL="$c"; break;; esac
+          done
+          if [ -z "$TOTAL_COL" ]; then echo "FALHA: coluna de total nao identificada"; exit 1; fi
+          echo "coluna de total: $TOTAL_COL"
+          echo "=====ANTES ====="
+          $PSQL -c "SELECT id, supplier, $TOTAL_COL FROM purchases WHERE id=4;" < /dev/null
+          ATUAL="$($PSQL -t -A -c "SELECT supplier FROM purchases WHERE id=4;" < /dev/null)"
+          echo "supplier atual: [$ATUAL]"
+          if [ "$ATUAL" != "Compra avulsa (fornecedor nao identificado na nota)" ]; then
+            echo "FALHA: supplier atual difere do esperado — NADA foi alterado"
+            exit 1
+          fi
+          echo "=====UPDATE ====="
+          $PSQL -c "UPDATE purchases SET supplier='Assaí' WHERE id=4 AND supplier='Compra avulsa (fornecedor nao identificado na nota)';" < /dev/null
+          echo "=====DEPOIS ====="
+          $PSQL -c "SELECT id, supplier, $TOTAL_COL FROM purchases WHERE id=4;" < /dev/null
+          echo "CORRECAO_OK"
+          REMOTO
+          ssh -i ~/.ssh/cor_key -o StrictHostKeyChecking=accept-new -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" 'bash -s' < cor-remoto.sh
+          code=$?
+          rm -f ~/.ssh/cor_key
+          exit $code
