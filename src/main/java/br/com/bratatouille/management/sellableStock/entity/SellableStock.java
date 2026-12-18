@@ -5,6 +5,8 @@ import br.com.bratatouille.management.common.util.MoneyUtils;
 import jakarta.persistence.*;
 
 import java.math.BigDecimal;
+import java.net.URI;
+import java.net.URISyntaxException;
 
 @Entity
 @Table(
@@ -32,6 +34,15 @@ public class SellableStock {
 
     @Column(precision = 19, scale = 6)
     private BigDecimal pricePj;
+
+    @Column(name = "image_url", length = 2048)
+    private String imageUrl;
+
+    @Column(name = "image_url_secondary", length = 2048)
+    private String imageUrlSecondary;
+
+    @Column(name = "image_alt", length = 255)
+    private String imageAlt;
 
     protected SellableStock() {
     }
@@ -84,6 +95,49 @@ public class SellableStock {
         this.pricePj = normalizeMoney(pricePj);
     }
 
+    /**
+     * Replaces the product image references with already-merged values
+     * (the keep/clear/set merge lives in the service, following the same
+     * convention as item prices). Null means "no image". A non-null URL
+     * must be a syntactically valid http(s) URL within the column length;
+     * violations raise IllegalArgumentException, surfaced as HTTP 422.
+     */
+    public void changeImage(String imageUrl, String imageUrlSecondary, String imageAlt) {
+        validateImageUrl(imageUrl, "imageUrl");
+        validateImageUrl(imageUrlSecondary, "imageUrlSecondary");
+
+        if (imageAlt != null && imageAlt.length() > 255) {
+            throw new IllegalArgumentException("imageAlt must have at most 255 characters");
+        }
+
+        this.imageUrl = imageUrl;
+        this.imageUrlSecondary = imageUrlSecondary;
+        this.imageAlt = imageAlt;
+    }
+
+    private static void validateImageUrl(String imageUrl, String field) {
+        if (imageUrl == null) {
+            return;
+        }
+
+        if (imageUrl.length() > 2048) {
+            throw new IllegalArgumentException(field + " must have at most 2048 characters");
+        }
+
+        try {
+            URI uri = new URI(imageUrl);
+            String scheme = uri.getScheme();
+            if (!"http".equals(scheme) && !"https".equals(scheme)) {
+                throw new IllegalArgumentException(field + " must be an http or https URL");
+            }
+            if (uri.getHost() == null) {
+                throw new IllegalArgumentException(field + " must be a valid URL with a host");
+            }
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException(field + " must be a valid URL");
+        }
+    }
+
     private static void validate(Item item, Boolean infinite, Boolean active) {
         if (item == null) {
             throw new IllegalArgumentException("item is required");
@@ -125,5 +179,17 @@ public class SellableStock {
 
     public BigDecimal getPricePj() {
         return pricePj;
+    }
+
+    public String getImageUrl() {
+        return imageUrl;
+    }
+
+    public String getImageUrlSecondary() {
+        return imageUrlSecondary;
+    }
+
+    public String getImageAlt() {
+        return imageAlt;
     }
 }

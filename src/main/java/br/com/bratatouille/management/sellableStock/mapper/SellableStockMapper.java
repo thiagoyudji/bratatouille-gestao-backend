@@ -20,6 +20,9 @@ public class SellableStockMapper {
         response.setPricePj(sellableStock.getPricePj() != null ? sellableStock.getPricePj() : sellableStock.getItem().getPricePj());
         response.setInfinite(sellableStock.getInfinite());
         response.setActive(sellableStock.getActive());
+        response.setImageUrl(sellableStock.getImageUrl());
+        response.setImageUrlSecondary(sellableStock.getImageUrlSecondary());
+        response.setImageAlt(sellableStock.getImageAlt());
         return response;
     }
 
@@ -31,6 +34,9 @@ public class SellableStockMapper {
         response.setPricePj(sellableStock.getPricePj() != null ? sellableStock.getPricePj() : sellableStock.getItem().getPricePj());
         response.setInfinite(sellableStock.getInfinite());
         response.setActive(sellableStock.getActive());
+        response.setImageUrl(sellableStock.getImageUrl());
+        response.setImageUrlSecondary(sellableStock.getImageUrlSecondary());
+        response.setImageAlt(sellableStock.getImageAlt());
         response.setCurrentStockQuantity(stock == null ? BigDecimal.ZERO : stock.getQuantity());
         return response;
     }

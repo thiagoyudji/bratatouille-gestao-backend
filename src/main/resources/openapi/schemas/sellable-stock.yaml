@@ -8,6 +8,28 @@ SellableStockUpsertRequest:
       type: boolean
     active:
       type: boolean
+    imageUrl:
+      type: string
+      nullable: true
+      maxLength: 2048
+      description: >-
+        Link da foto principal do produto (URL http/https). Atualização
+        parcial: campo ausente ou nulo mantém a foto atual; texto vazio
+        remove a foto; outro valor substitui.
+    imageUrlSecondary:
+      type: string
+      nullable: true
+      maxLength: 2048
+      description: >-
+        Link da segunda foto do produto (outro ângulo, exibida no passar do
+        mouse na loja). Mesma regra de atualização parcial do imageUrl.
+    imageAlt:
+      type: string
+      nullable: true
+      maxLength: 255
+      description: >-
+        Texto alternativo da foto (acessibilidade e SEO). Mesma regra de
+        atualização parcial do imageUrl.
 
 SellableStockCatalogResponse:
   type: object
@@ -25,6 +47,15 @@ SellableStockCatalogResponse:
       type: boolean
     active:
       type: boolean
+    imageUrl:
+      type: string
+      nullable: true
+    imageUrlSecondary:
+      type: string
+      nullable: true
+    imageAlt:
+      type: string
+      nullable: true
 
 SellableStockAdminResponse:
   type: object
@@ -44,3 +75,12 @@ SellableStockAdminResponse:
       type: boolean
     active:
       type: boolean
+    imageUrl:
+      type: string
+      nullable: true
+    imageUrlSecondary:
+      type: string
+      nullable: true
+    imageAlt:
+      type: string
+      nullable: true
