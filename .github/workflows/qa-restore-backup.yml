@@ -39,8 +39,7 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/drill_key
           chmod 600 ~/.ssh/drill_key
-          ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-
+          
       - name: Drill de restore na VPS
         id: drill
         env:
@@ -86,7 +85,7 @@ jobs:
           if [ "${TABELAS:-0}" -lt 20 ]; then echo "DRILL_FALHA: tabelas abaixo do piso de sanidade ($TABELAS)"; exit 1; fi
           echo "DRILL_OK"
           REMOTO
-          ssh -i ~/.ssh/drill_key -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" 'bash -s' < drill-remoto.sh > drill-output.txt 2>&1
+          ssh -i ~/.ssh/drill_key -o StrictHostKeyChecking=accept-new -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" 'bash -s' < drill-remoto.sh > drill-output.txt 2>&1
           code=$?
           cat drill-output.txt
           exit $code
