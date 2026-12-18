@@ -2,6 +2,7 @@ package br.com.bratatouille.management.purchase.controller;
 
 import br.com.bratatouille.management.generated.api.PurchasesApiDelegate;
 import br.com.bratatouille.management.generated.model.PendingReimbursementResponse;
+import br.com.bratatouille.management.generated.model.PurchaseChangePayerRequest;
 import br.com.bratatouille.management.generated.model.PurchaseConvertRequest;
 import br.com.bratatouille.management.generated.model.PurchaseCreateRequest;
 import br.com.bratatouille.management.generated.model.PurchaseReimbursementRequest;
@@ -41,6 +42,12 @@ public class PurchaseApiDelegateImpl implements PurchasesApiDelegate {
     public ResponseEntity<PurchaseResponse> registerPurchaseReimbursement(
             Long id, PurchaseReimbursementRequest request) {
         return ResponseEntity.ok(purchaseService.registerReimbursement(id, request));
+    }
+
+    @Override
+    public ResponseEntity<PurchaseResponse> changePurchasePayer(
+            Long id, PurchaseChangePayerRequest request) {
+        return ResponseEntity.ok(purchaseService.changePayer(id, request));
     }
 
     @Override

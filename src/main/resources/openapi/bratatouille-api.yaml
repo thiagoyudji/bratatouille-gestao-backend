@@ -68,6 +68,8 @@ paths:
     $ref: './paths/purchases.yaml#/purchaseReimbursements'
   /api/purchases/{id}/convert-to-split:
     $ref: './paths/purchases.yaml#/purchaseConvertToSplit'
+  /api/purchases/{id}/payer:
+    $ref: './paths/purchases.yaml#/purchaseChangePayer'
 
   /api/productions:
     $ref: './paths/productions.yaml#/productions'
@@ -213,6 +215,8 @@ components:
 
     PurchaseCreateRequest:
       $ref: './schemas/purchase.yaml#/PurchaseCreateRequest'
+    PurchaseChangePayerRequest:
+      $ref: './schemas/purchase.yaml#/PurchaseChangePayerRequest'
     PurchaseItemRequest:
       $ref: './schemas/purchase.yaml#/PurchaseItemRequest'
     PurchaseSplitRequest:

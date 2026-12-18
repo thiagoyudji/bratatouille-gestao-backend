@@ -32,6 +32,21 @@ PurchaseCreateRequest:
       items:
         $ref: '#/PurchaseSplitRequest'
 
+PurchaseChangePayerRequest:
+  type: object
+  required:
+    - payerType
+  properties:
+    payerType:
+      type: string
+      description: New payer identity. BRATATOUILLE means company cash; PARTNER requires paidByPartnerId.
+      enum:
+        - BRATATOUILLE
+        - PARTNER
+    paidByPartnerId:
+      type: integer
+      format: int64
+
 PurchaseItemRequest:
   type: object
   required:

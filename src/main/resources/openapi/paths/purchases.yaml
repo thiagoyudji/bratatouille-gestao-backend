@@ -96,6 +96,35 @@ purchaseReimbursements:
             schema:
               $ref: '../schemas/purchase.yaml#/PurchaseResponse'
 
+purchaseChangePayer:
+  patch:
+    tags:
+      - Purchases
+    operationId: changePurchasePayer
+    summary: Change who paid a purchase (company or a partner)
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/purchase.yaml#/PurchaseChangePayerRequest'
+    responses:
+      '200':
+        description: Purchase payer changed
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/purchase.yaml#/PurchaseResponse'
+      '422':
+        description: The purchase already has reimbursements or splits, or the new payer is invalid
+
 purchaseConvertToSplit:
   post:
     tags:

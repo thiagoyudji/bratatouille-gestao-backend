@@ -25,6 +25,7 @@ import br.com.bratatouille.management.purchase.entity.PurchasePayerType;
 import br.com.bratatouille.management.purchase.mapper.PurchaseMapper;
 import br.com.bratatouille.management.purchase.repository.PurchaseRepository;
 import br.com.bratatouille.management.generated.model.PendingReimbursementResponse;
+import br.com.bratatouille.management.generated.model.PurchaseChangePayerRequest;
 import br.com.bratatouille.management.generated.model.PurchaseConvertRequest;
 import br.com.bratatouille.management.generated.model.PurchaseReimbursementRequest;
 import br.com.bratatouille.management.purchase.domain.PartnerPercentageData;
@@ -237,6 +238,56 @@ public class PurchaseService {
         purchase.convertToSplit(splits, convertedBy, java.time.LocalDateTime.now());
 
         return purchaseMapper.toResponse(purchaseRepository.save(purchase));
+    }
+
+    /**
+     * Corrects who paid a purchase that was registered with the wrong payer
+     * (the real case: purchase #1, recorded as company-paid, was actually
+     * paid by Thiago personally). The domain refuses the change once
+     * reimbursements or splits exist — after money moved, the payer is part
+     * of the settlement history. When the change crosses the company
+     * boundary, the company account is compensated in the same transaction
+     * (CompanyAccountService.recordPurchasePayerChange).
+     */
+    @Transactional
+    public PurchaseResponse changePayer(Long purchaseId, PurchaseChangePayerRequest request) {
+        if (request == null || request.getPayerType() == null) {
+            throw new IllegalArgumentException("payerType is required");
+        }
+
+        Purchase purchase = purchaseRepository.findById(purchaseId)
+                .orElseThrow(() -> new NoSuchElementException("Purchase not found"));
+
+        closingValidationService.validateNotClosed(purchase.getPurchaseDate());
+
+        PurchasePayerType newPayerType = request.getPayerType()
+                == PurchaseChangePayerRequest.PayerTypeEnum.PARTNER
+                ? PurchasePayerType.PARTNER
+                : PurchasePayerType.BRATATOUILLE;
+
+        Partner newPayer = null;
+        if (newPayerType == PurchasePayerType.PARTNER) {
+            if (request.getPaidByPartnerId() == null) {
+                throw new IllegalArgumentException(
+                        "paidByPartnerId is required when payerType is PARTNER");
+            }
+            newPayer = partnerRepository.findById(request.getPaidByPartnerId())
+                    .orElseThrow(() -> new NoSuchElementException("Partner not found"));
+            validateEligiblePartner(newPayer);
+        }
+
+        PurchasePayerType previousPayerType = purchase.getPayerType();
+
+        purchase.changePayer(newPayerType, newPayer);
+
+        Purchase saved = purchaseRepository.save(purchase);
+
+        // Conta da Empresa: crossing the company boundary either debits the
+        // account (company takes over) or reverses the original debit
+        // (partner takes over), in the same transaction.
+        companyAccountService.recordPurchasePayerChange(saved, previousPayerType);
+
+        return purchaseMapper.toResponse(saved);
     }
 
     private List<PurchaseSplitData> resolveConversionSplits(

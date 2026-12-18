@@ -37,6 +37,13 @@ public interface CompanyAccountMovementRepository extends JpaRepository<CompanyA
 
     boolean existsByOrigin(CompanyAccountMovementOrigin origin);
 
+    boolean existsByReferenceTypeAndReferenceIdAndOriginAndDirection(
+            String referenceType,
+            Long referenceId,
+            CompanyAccountMovementOrigin origin,
+            CompanyAccountMovementDirection direction
+    );
+
     @Query("""
             SELECT m
             FROM CompanyAccountMovement m

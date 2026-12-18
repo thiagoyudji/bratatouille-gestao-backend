@@ -402,6 +402,34 @@ public class Purchase {
         this.convertedAt = convertedAt;
     }
 
+    /**
+     * Corrects who paid this purchase (a registration mistake found later,
+     * e.g. a purchase recorded as company-paid that a partner actually paid
+     * personally). The correction is only safe while no money consequence
+     * exists yet: once a reimbursement was registered or the purchase was
+     * converted into a split, changing the payer would silently rewrite who
+     * is owed what in the settlement, so it is refused. The reimbursement
+     * status is reborn exactly as at creation: a partner purchase becomes a
+     * pending reimbursement; a company purchase has no status.
+     */
+    public void changePayer(PurchasePayerType payerType, Partner paidBy) {
+        if (!this.reimbursements.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "purchase payer cannot be changed after reimbursements have been registered");
+        }
+        if (!this.splits.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "purchase payer cannot be changed after the purchase has been split between partners");
+        }
+        validateHeader(this.purchaseDate, payerType, paidBy, this.supplier);
+
+        this.payerType = payerType;
+        this.paidBy = paidBy;
+        this.reimbursementStatus = payerType == PurchasePayerType.PARTNER
+                ? ReimbursementStatus.PENDING
+                : null;
+    }
+
     public String getSupplier() {
         return supplier;
     }

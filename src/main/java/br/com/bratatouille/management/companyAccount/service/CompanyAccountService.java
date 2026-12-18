@@ -15,6 +15,7 @@ import br.com.bratatouille.management.generated.model.CompanyAccountOpeningBalan
 import br.com.bratatouille.management.generated.model.CompanyAccountResponse;
 import br.com.bratatouille.management.operationalCost.entity.OperationalCost;
 import br.com.bratatouille.management.purchase.entity.Purchase;
+import br.com.bratatouille.management.purchase.entity.PurchasePayerType;
 import br.com.bratatouille.management.purchase.entity.PurchaseReimbursement;
 import br.com.bratatouille.management.sales.entity.SalesOrder;
 import org.springframework.stereotype.Service;
@@ -66,6 +67,44 @@ public class CompanyAccountService {
                 purchase.getId(),
                 "Purchase - " + purchase.getSupplier()
         );
+    }
+
+    /**
+     * A payer correction on a purchase (Purchase.changePayer), posted in the
+     * same transaction as the correction. When the company takes over a
+     * purchase a partner had paid, the cash is deemed out at the purchase
+     * date, exactly as if the company had paid it from the start. When a
+     * partner takes over a company purchase, the original debit is reversed
+     * by an ENTRY of the same amount on the same date — but only when that
+     * debit actually exists in the ledger: a purchase that predates the
+     * account (or whose debit is otherwise absent) has nothing to reverse.
+     * A change between partners never touches the account.
+     */
+    @Transactional
+    public void recordPurchasePayerChange(Purchase purchase, PurchasePayerType previousPayerType) {
+        if (previousPayerType == PurchasePayerType.PARTNER
+                && purchase.getPayerType() == PurchasePayerType.BRATATOUILLE) {
+            recordCompanyPurchase(purchase);
+            return;
+        }
+
+        if (previousPayerType == PurchasePayerType.BRATATOUILLE
+                && purchase.getPayerType() == PurchasePayerType.PARTNER
+                && movementRepository.existsByReferenceTypeAndReferenceIdAndOriginAndDirection(
+                        "PURCHASE",
+                        purchase.getId(),
+                        CompanyAccountMovementOrigin.COMPANY_PURCHASE,
+                        CompanyAccountMovementDirection.EXIT)) {
+            post(
+                    purchase.getPurchaseDate(),
+                    CompanyAccountMovementDirection.ENTRY,
+                    CompanyAccountMovementOrigin.COMPANY_PURCHASE,
+                    purchase.getTotalAmount(),
+                    "PURCHASE",
+                    purchase.getId(),
+                    "Purchase payer change reversal - " + purchase.getSupplier()
+            );
+        }
     }
 
     /** A reimbursement is company cash paid back to the partner who fronted a purchase. */
