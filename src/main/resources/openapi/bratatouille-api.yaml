@@ -100,6 +100,12 @@ paths:
     $ref: './paths/sales-orders.yaml#/salesOrderApprove'
   /api/sales-orders/{id}/confirm-payment:
     $ref: './paths/sales-orders.yaml#/salesOrderConfirmPayment'
+  /api/sales-orders/{id}/production-need:
+    $ref: './paths/sales-orders.yaml#/salesOrderProductionNeed'
+  /api/sales-orders/{id}/production-need/approve:
+    $ref: './paths/sales-orders.yaml#/salesOrderProductionApprove'
+  /api/sales-orders/{id}/production-need/purchase:
+    $ref: './paths/sales-orders.yaml#/salesOrderProductionPurchase'
 
   /api/payments/webhooks/infinitepay:
     $ref: './paths/payments.yaml#/infinitePayWebhook'

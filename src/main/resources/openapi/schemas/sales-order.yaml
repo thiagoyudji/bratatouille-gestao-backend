@@ -241,3 +241,196 @@ SalesOrderApprovalResponse:
       type: array
       items:
         $ref: '#/SalesOrderProductionNeedResponse'
+
+OrderProductionNeedItemResponse:
+  type: object
+  description: One ordered product split into what the real stock covers and what must be produced.
+  properties:
+    itemId:
+      type: integer
+      format: int64
+    itemName:
+      type: string
+    orderedQuantity:
+      type: number
+    coveredQuantity:
+      type: number
+      description: Quantity covered by the real stock (recorded on order approval; before approval, a prospective estimate against the current real stock).
+    toProduceQuantity:
+      type: number
+      description: Finished units that must be produced for this product.
+    recipeId:
+      type: integer
+      format: int64
+      nullable: true
+    recipeName:
+      type: string
+      nullable: true
+    planningNote:
+      type: string
+      nullable: true
+      description: Why this product could not be fully planned (for example, no active recipe or a fractional missing quantity).
+
+OrderProductionSimulationResponse:
+  type: object
+  description: ONE aggregated simulation of producing everything an order is missing, merged from the per-recipe results of the production simulation engine. Gross requirements are summed per ingredient and the shortage is computed once against the real stock, so shared ingredients never count the stock twice.
+  properties:
+    totalPots:
+      type: number
+      description: Total finished units to produce across all products of the order.
+    items:
+      type: array
+      items:
+        $ref: './production-simulation.yaml#/ProductionSimulationItemResponse'
+    purchaseItems:
+      type: array
+      items:
+        $ref: './production-simulation.yaml#/ProductionSimulationPurchaseItemResponse'
+    estimatedOverheadCost:
+      type: number
+      nullable: true
+    estimatedTotalCost:
+      type: number
+      nullable: true
+    estimatedCostPerPot:
+      type: number
+      nullable: true
+    estimateIncomplete:
+      type: boolean
+      description: True when at least one line has no price reference.
+    ceilingEstimate:
+      type: boolean
+      description: Simulation prices are ceiling prices (highest ever paid), per the simulation rules.
+
+OrderProductionNeedResponse:
+  type: object
+  description: The production need of one sales order - the real x fake split per product, the aggregated simulation of what is missing and the production approval state.
+  properties:
+    salesOrderId:
+      type: integer
+      format: int64
+    hasNeed:
+      type: boolean
+    totalToProduce:
+      type: number
+      description: Total finished units to produce (sum over the products).
+    basis:
+      type: string
+      enum:
+        - RECORDED
+        - ESTIMATED
+      description: RECORDED when the split comes from the order approval record; ESTIMATED when computed prospectively from the current real stock because the order was not approved yet.
+    items:
+      type: array
+      items:
+        $ref: '#/OrderProductionNeedItemResponse'
+    simulation:
+      allOf:
+        - $ref: '#/OrderProductionSimulationResponse'
+      nullable: true
+      description: Present only when something must be produced and at least one product could be simulated.
+    economics:
+      $ref: '#/OrderProductionEconomicsResponse'
+    approvalStatus:
+      type: string
+      enum:
+        - NOT_REQUIRED
+        - PENDING
+        - APPROVED
+        - PURCHASE_GENERATED
+      description: NOT_REQUIRED when the real stock covers the whole order; PENDING when there is a need nobody approved yet; APPROVED after the partner unlock; PURCHASE_GENERATED after the purchase draft was generated.
+    approvedBy:
+      type: string
+      nullable: true
+    approvedAt:
+      type: string
+      format: date-time
+      nullable: true
+    purchaseGeneratedBy:
+      type: string
+      nullable: true
+    purchaseGeneratedAt:
+      type: string
+      format: date-time
+      nullable: true
+    notes:
+      type: array
+      items:
+        type: string
+      description: Planning notes collected while computing the need (per product and global).
+
+OrderProductionExcludedItemResponse:
+  type: object
+  description: A shortage line that was deliberately kept out of the generated purchase draft, with the reason.
+  properties:
+    itemId:
+      type: integer
+      format: int64
+    itemName:
+      type: string
+    quantity:
+      type: number
+    reason:
+      type: string
+
+OrderProductionUnpricedItemResponse:
+  type: object
+  description: A shortage line that could not enter the purchase draft because the item has no price reference to price it honestly.
+  properties:
+    itemId:
+      type: integer
+      format: int64
+    itemName:
+      type: string
+    quantity:
+      type: number
+
+OrderProductionPurchaseDraftResponse:
+  type: object
+  description: Result of generating the purchase draft for a production need. The draft has the exact shape of a purchase creation but persists nothing by itself; the partner reviews it in the purchase flow and saves it there, which is when stock and money move.
+  properties:
+    productionNeed:
+      $ref: '#/OrderProductionNeedResponse'
+    draft:
+      allOf:
+        - $ref: './purchase.yaml#/PurchaseCreateRequest'
+      nullable: true
+      description: The assembled purchase draft; null when there is nothing to buy (input stock covers the production, or every shortage was excluded/unpriced).
+    excludedItems:
+      type: array
+      items:
+        $ref: '#/OrderProductionExcludedItemResponse'
+    unpricedItems:
+      type: array
+      items:
+        $ref: '#/OrderProductionUnpricedItemResponse'
+
+OrderProductionEconomicsResponse:
+  type: object
+  description: The deal's full picture for the partner approving the production - what the company earns on the order versus what the order costs, split into the part the real stock already covers (snapshot cost) and the part that must be produced (simulation ceiling estimate). Profit and ROI are null when a part of the cost cannot be computed honestly.
+  properties:
+    revenue:
+      type: number
+      description: Order revenue (the order total, priced by the customer's PF/PJ profile).
+    coveredCost:
+      type: number
+      description: Snapshot cost of the part covered by the real stock (unit cost x covered quantity per item).
+    missingProductionCost:
+      type: number
+      nullable: true
+      description: Estimated cost of producing what is missing (aggregated simulation total, ceiling estimate). Zero when nothing is missing; null when the missing part could not be simulated.
+    totalCost:
+      type: number
+      nullable: true
+      description: coveredCost + missingProductionCost; null when the production cost is unknown.
+    profit:
+      type: number
+      nullable: true
+      description: revenue - totalCost; null when the total cost is unknown.
+    roiPercentage:
+      type: number
+      nullable: true
+      description: profit / totalCost x 100; null when the total cost is unknown or zero.
+    costIncomplete:
+      type: boolean
+      description: True when any figure rests on incomplete cost data (an item without a priced lot, or a simulation line without a price reference).

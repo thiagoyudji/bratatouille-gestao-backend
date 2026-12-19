@@ -95,3 +95,79 @@ salesOrderConfirmPayment:
           application/json:
             schema:
               $ref: '../schemas/sales-order.yaml#/SalesOrderResponse'
+
+salesOrderProductionNeed:
+  get:
+    tags:
+      - SalesOrders
+    operationId: getOrderProductionNeed
+    summary: Production need of a sales order
+    description: Separates, per ordered product, what the real stock covers from what must be produced (the site sells against the sellable/fake stock, so an order may exceed the real stock). Before the order approval the split is a prospective estimate against the current real stock; after approval it is the split recorded on approval. When anything must be produced, the response carries ONE aggregated production simulation of everything missing (per-ingredient needed, in stock, shortage and cost) built by the production simulation engine, plus the production approval state.
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    responses:
+      '200':
+        description: Production need found
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/sales-order.yaml#/OrderProductionNeedResponse'
+      '404':
+        description: Sales order not found
+
+salesOrderProductionApprove:
+  post:
+    tags:
+      - SalesOrders
+    operationId: approveOrderProduction
+    summary: Approve the production of what an order is missing
+    description: Partner unlock for producing the missing quantity of an order. Requires the order itself to be approved first (that is when the real x fake split is recorded). Records who approved and when. Nothing downstream (purchase generation) happens without this approval.
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    responses:
+      '200':
+        description: Production approved
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/sales-order.yaml#/OrderProductionNeedResponse'
+      '404':
+        description: Sales order not found
+      '409':
+        description: Order not approved yet, order has no production need, or production already approved
+
+salesOrderProductionPurchase:
+  post:
+    tags:
+      - SalesOrders
+    operationId: generateOrderProductionPurchase
+    summary: Generate the purchase draft for the production shortages
+    description: Requires the production approval. Assembles a purchase draft (same shape as a purchase creation) with everything the aggregated simulation says is short, priced at the simulation ceiling estimate, for the partner to review and save in the normal purchase flow - the draft itself persists nothing and moves no stock or money. The glass-pot packaging item (Embalagem, item 35) NEVER enters the automatic purchase (it depends on what is physically at headquarters) and is returned in excludedItems; shortage lines without a price reference cannot be priced honestly and are returned in unpricedItems instead of entering the draft. When the input stock already covers everything, the draft is null and the notes say so.
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    responses:
+      '200':
+        description: Purchase draft generated
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/sales-order.yaml#/OrderProductionPurchaseDraftResponse'
+      '404':
+        description: Sales order not found
+      '409':
+        description: Production not approved yet, or purchase already generated
